@@ -459,6 +459,24 @@ export function validateSaveCandidate(candidate: unknown): candidate is ChimeraR
     return false;
   }
 
+  for (const record of save.collectedCreatures) {
+    if (
+      !record ||
+      typeof record !== 'object' ||
+      typeof record.recordId !== 'string' ||
+      !record.recordId.trim() ||
+      record.creatureId !== 'unidentified_convergence_creature' ||
+      typeof record.name !== 'string' ||
+      typeof record.sourcePlotId !== 'string' ||
+      typeof record.rewardAmount !== 'number' ||
+      !Number.isFinite(record.rewardAmount) ||
+      record.rewardAmount < 0 ||
+      typeof record.collectedAt !== 'string'
+    ) {
+      return false;
+    }
+  }
+
   const codexEntry = save.codex?.unidentified_convergence_creature;
   if (
     !codexEntry ||
