@@ -31,9 +31,15 @@ export function App() {
   const [collectionNotice, setCollectionNotice] = useState<CollectionNotice | null>(null);
   const [revealingPlotIds, setRevealingPlotIds] = useState<Set<string>>(() => new Set());
 
+  const latestSaveRef = useRef<ChimeraRanchSaveV4>(saveState);
   const resetTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const revealTimersRef = useRef<Map<string, number>>(new Map());
+
+  const commitSave = useCallback((nextSave: ChimeraRanchSaveV4) => {
+    latestSaveRef.current = nextSave;
+    setSaveState(nextSave);
+  }, []);
 
   useEffect(() => {
     const revealTimers = revealTimersRef.current;
@@ -56,48 +62,51 @@ export function App() {
 
   const handleSelectPlot = useCallback(
     (plotId: string) => {
-      const isTogglingOff = saveState.selectedPlotId === plotId;
+      const current = latestSaveRef.current;
+      const isTogglingOff = current.selectedPlotId === plotId;
       const nextSelectedId = isTogglingOff ? null : plotId;
 
       if (isTogglingOff) {
-        playPlotDeselectSound(saveState.audioEnabled);
+        playPlotDeselectSound(current.audioEnabled);
       } else {
-        playPlotSelectSound(saveState.audioEnabled);
+        playPlotSelectSound(current.audioEnabled);
       }
 
       const nextSave = persistGameSave({
-        ...saveState,
+        ...current,
         selectedPlotId: nextSelectedId,
       });
-      setSaveState(nextSave);
+      commitSave(nextSave);
     },
-    [saveState]
+    [commitSave]
   );
 
   const handleClearSelection = useCallback(() => {
-    if (saveState.selectedPlotId === null) {
+    const current = latestSaveRef.current;
+    if (current.selectedPlotId === null) {
       return;
     }
-    playPlotDeselectSound(saveState.audioEnabled);
+    playPlotDeselectSound(current.audioEnabled);
     const nextSave = persistGameSave({
-      ...saveState,
+      ...current,
       selectedPlotId: null,
     });
-    setSaveState(nextSave);
-  }, [saveState]);
+    commitSave(nextSave);
+  }, [commitSave]);
 
   const handlePreparePlot = useCallback(
     (plotId: string) => {
-      const target = saveState.plots.find((plot) => plot.id === plotId);
+      const current = latestSaveRef.current;
+      const target = current.plots.find((plot) => plot.id === plotId);
       if (!target || target.status !== 'empty') {
         return;
       }
 
-      playPrepareSoilSound(saveState.audioEnabled);
+      playPrepareSoilSound(current.audioEnabled);
 
       const nextSave = persistGameSave({
-        ...saveState,
-        plots: saveState.plots.map((plot) =>
+        ...current,
+        plots: current.plots.map((plot) =>
           plot.id === plotId
             ? {
                 ...plot,
@@ -108,23 +117,24 @@ export function App() {
             : plot
         ),
       });
-      setSaveState(nextSave);
+      commitSave(nextSave);
     },
-    [saveState]
+    [commitSave]
   );
 
   const handlePlantCrop = useCallback(
     (plotId: string) => {
-      const target = saveState.plots.find((plot) => plot.id === plotId);
+      const current = latestSaveRef.current;
+      const target = current.plots.find((plot) => plot.id === plotId);
       if (!target || target.status !== 'prepared') {
         return;
       }
 
-      playPlantCropSound(saveState.audioEnabled);
+      playPlantCropSound(current.audioEnabled);
 
       const nextSave = persistGameSave({
-        ...saveState,
-        plots: saveState.plots.map((plot) =>
+        ...current,
+        plots: current.plots.map((plot) =>
           plot.id === plotId
             ? {
                 ...plot,
@@ -139,14 +149,15 @@ export function App() {
             : plot
         ),
       });
-      setSaveState(nextSave);
+      commitSave(nextSave);
     },
-    [saveState]
+    [commitSave]
   );
 
   const handleAdvanceGrowth = useCallback(
     (plotId: string) => {
-      const target = saveState.plots.find((plot) => plot.id === plotId);
+      const current = latestSaveRef.current;
+      const target = current.plots.find((plot) => plot.id === plotId);
       if (
         !target ||
         !target.crop ||
@@ -157,11 +168,11 @@ export function App() {
       }
 
       const nextStage: CropGrowthStage = target.crop.stage === 1 ? 2 : 3;
-      playAdvanceGrowthSound(saveState.audioEnabled, nextStage === 3 ? 3 : 2);
+      playAdvanceGrowthSound(current.audioEnabled, nextStage === 3 ? 3 : 2);
 
       const nextSave = persistGameSave({
-        ...saveState,
-        plots: saveState.plots.map((plot) =>
+        ...current,
+        plots: current.plots.map((plot) =>
           plot.id === plotId && plot.crop
             ? {
                 ...plot,
@@ -174,14 +185,15 @@ export function App() {
             : plot
         ),
       });
-      setSaveState(nextSave);
+      commitSave(nextSave);
     },
-    [saveState]
+    [commitSave]
   );
 
   const handleTriggerEmergence = useCallback(
     (plotId: string) => {
-      const target = saveState.plots.find((plot) => plot.id === plotId);
+      const current = latestSaveRef.current;
+      const target = current.plots.find((plot) => plot.id === plotId);
       if (
         !target ||
         target.status !== 'growing' ||
@@ -191,11 +203,11 @@ export function App() {
         return;
       }
 
-      playCreatureEmergenceSound(saveState.audioEnabled);
+      playCreatureEmergenceSound(current.audioEnabled);
 
       const nextSave = persistGameSave({
-        ...saveState,
-        plots: saveState.plots.map((plot) =>
+        ...current,
+        plots: current.plots.map((plot) =>
           plot.id === plotId
             ? {
                 ...plot,
@@ -206,7 +218,7 @@ export function App() {
             : plot
         ),
       });
-      setSaveState(nextSave);
+      commitSave(nextSave);
 
       setRevealingPlotIds((prev) => {
         const next = new Set(prev);
@@ -230,18 +242,19 @@ export function App() {
 
       revealTimersRef.current.set(plotId, timerId);
     },
-    [saveState]
+    [commitSave]
   );
 
   const handleCollectCreature = useCallback(
     (plotId: string) => {
-      const result = collectCreatureFromSave(saveState, plotId);
+      const current = latestSaveRef.current;
+      const result = collectCreatureFromSave(current, plotId);
       if (!result) {
         return;
       }
 
-      playCollectCreatureSound(saveState.audioEnabled);
-      setSaveState(result.nextSave);
+      playCollectCreatureSound(current.audioEnabled);
+      commitSave(result.nextSave);
 
       setCollectionNotice({
         creatureName: result.creatureName,
@@ -255,20 +268,21 @@ export function App() {
         setCollectionNotice(null);
       }, NOTICE_DURATION_MS);
     },
-    [saveState]
+    [commitSave]
   );
 
   const handleToggleAudio = useCallback(() => {
-    const nextAudioEnabled = !saveState.audioEnabled;
+    const current = latestSaveRef.current;
+    const nextAudioEnabled = !current.audioEnabled;
     if (nextAudioEnabled) {
       playPlotSelectSound(true);
     }
     const nextSave = persistGameSave({
-      ...saveState,
+      ...current,
       audioEnabled: nextAudioEnabled,
     });
-    setSaveState(nextSave);
-  }, [saveState]);
+    commitSave(nextSave);
+  }, [commitSave]);
 
   const handleResetSave = useCallback(() => {
     revealTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
@@ -282,7 +296,7 @@ export function App() {
     }
 
     const fresh = resetGameSave();
-    setSaveState(fresh);
+    commitSave(fresh);
     playPlotDeselectSound(fresh.audioEnabled);
     setJustReset(true);
 
@@ -292,17 +306,17 @@ export function App() {
     resetTimerRef.current = window.setTimeout(() => {
       setJustReset(false);
     }, 1200);
-  }, []);
+  }, [commitSave]);
 
   const handleOpenCodex = useCallback(() => {
-    playPlotSelectSound(saveState.audioEnabled);
+    playPlotSelectSound(latestSaveRef.current.audioEnabled);
     setIsCodexOpen(true);
-  }, [saveState.audioEnabled]);
+  }, []);
 
   const handleCloseCodex = useCallback(() => {
-    playPlotDeselectSound(saveState.audioEnabled);
+    playPlotDeselectSound(latestSaveRef.current.audioEnabled);
     setIsCodexOpen(false);
-  }, [saveState.audioEnabled]);
+  }, []);
 
   const handleDismissNotice = useCallback(() => {
     setCollectionNotice(null);

@@ -296,10 +296,14 @@ function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
   const codex = normalizeCodex(raw.codex, collectedCreatures);
 
   const rawBalance = raw.ranchResourceBalance;
+  const fallbackEarnedBalance = collectedCreatures.reduce(
+    (sum, record) => sum + record.rewardAmount,
+    0
+  );
   const ranchResourceBalance =
     typeof rawBalance === 'number' && Number.isFinite(rawBalance) && rawBalance >= 0
       ? Math.floor(rawBalance)
-      : 0;
+      : fallbackEarnedBalance;
 
   return {
     schemaVersion: 4,
