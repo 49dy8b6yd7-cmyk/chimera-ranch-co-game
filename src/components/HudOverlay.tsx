@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -11,6 +11,9 @@ import {
   Sunrise,
   BookOpen,
   Compass,
+  AlertTriangle,
+  Download,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { CodexCreatureEntry, NarrativeStatus, RanchPlot } from '../types/ranch';
@@ -19,6 +22,7 @@ import {
   NEXT_OBJECTIVE_TITLE,
   RANCH_RESOURCE_NAME,
 } from '../state/saveStore';
+import { useOnlineStatus, usePWAInstall } from '../offline/useOfflineAndInstall';
 
 export interface CollectionNotice {
   creatureName: string;
@@ -34,6 +38,7 @@ interface HudOverlayProps {
   narrativeStatus: NarrativeStatus;
   isDialogueActive: boolean;
   collectionNotice: CollectionNotice | null;
+  saveWarning: string | null;
   audioEnabled: boolean;
   justReset: boolean;
   onToggleAudio: () => void;
@@ -42,6 +47,7 @@ interface HudOverlayProps {
   onOpenCodex: () => void;
   onOpenRheaContact: () => void;
   onDismissNotice: () => void;
+  onDismissSaveWarning: () => void;
   onPreparePlot: (plotId: string) => void;
   onPlantCrop: (plotId: string) => void;
   onAdvanceGrowth: (plotId: string) => void;
@@ -98,6 +104,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   narrativeStatus,
   isDialogueActive,
   collectionNotice,
+  saveWarning,
   audioEnabled,
   justReset,
   onToggleAudio,
@@ -106,12 +113,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onOpenCodex,
   onOpenRheaContact,
   onDismissNotice,
+  onDismissSaveWarning,
   onPreparePlot,
   onPlantCrop,
   onAdvanceGrowth,
   onTriggerEmergence,
   onCollectCreature,
 }) => {
+  const isOnline = useOnlineStatus();
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showIOSInstallGuide, setShowIOSInstallGuide] = useState(false);
+
   const preparedCount = plots.filter((p) => p.status === 'prepared').length;
   const cropCount = plots.filter((p) => p.crop !== null).length;
   const emergedCount = plots.filter((p) => p.status === 'emerged').length;
@@ -176,6 +188,24 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              {(isInstallable || (isIOS && !isInstalled)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isInstallable) {
+                      void install();
+                    } else {
+                      setShowIOSInstallGuide(true);
+                    }
+                  }}
+                  aria-label="Add ranch to Home Screen"
+                  title="Add ranch to Home Screen"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border-2 border-transparent hover:border-[#271D19]/20 hover:bg-[#EFE7D6] active:scale-95 transition-transform text-[#271D19] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+                >
+                  <Download className="h-4.5 w-4.5" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onToggleAudio}
@@ -275,8 +305,73 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             </div>
           )}
+
+          {/* Subtle Offline Mode Indicator (only when device is offline) */}
+          {!isOnline && (
+            <div className="pt-1 border-t border-[#271D19]/12 flex items-center gap-1.5 text-[11px] font-bold text-[#4B7E36]">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Offline Mode · Playing from local device save</span>
+            </div>
+          )}
         </div>
+
+        {/* Non-blocking Storage Warning Banner (never hides gameplay or fakes save success) */}
+        {saveWarning && (
+          <div
+            role="alert"
+            className="pointer-events-auto mt-2 w-full max-w-2xl rounded-2xl bg-[#FFF0D4] border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-2 flex items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="h-4.5 w-4.5 shrink-0 text-[#A85A17]" />
+              <p className="text-xs font-bold text-[#271D19] leading-snug">
+                {saveWarning}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onDismissSaveWarning}
+              aria-label="Dismiss storage warning"
+              className="min-h-[44px] min-w-[44px] -my-2 -mr-1 inline-flex items-center justify-center rounded-xl text-[#271D19] hover:bg-[#F7DFB3]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
       </header>
+
+      {/* Optional iPhone Safari Home Screen Guide Modal */}
+      {showIOSInstallGuide && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-3 pb-[max(14px,env(safe-area-inset-bottom))]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ios-install-title"
+          onClick={() => setShowIOSInstallGuide(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_6px_0_#271D19] p-4 flex flex-col gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="ios-install-title" className="text-base font-extrabold text-[#271D19]">
+              Add to iPhone Home Screen
+            </h2>
+            <p className="text-xs font-medium text-[#43362F] leading-relaxed">
+              1. Tap the <strong>Share</strong> button in Safari&apos;s toolbar.<br />
+              2. Scroll down and tap <strong>Add to Home Screen</strong>.<br />
+              <span className="text-[#5D4C42]">
+                Note: Offline play also works directly in Safari after one online load.
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIOSInstallGuide(false)}
+              className="w-full min-h-[44px] rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-sm font-bold text-[#271D19]"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom Thumb-Zone Plot & Creature Inspector Dock */}
       {!isDialogueActive && (

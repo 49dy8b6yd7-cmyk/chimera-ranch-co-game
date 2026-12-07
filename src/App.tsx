@@ -3,17 +3,20 @@ import { RanchScene } from './components/RanchScene';
 import { HudOverlay, type CollectionNotice } from './components/HudOverlay';
 import { CodexModal } from './components/CodexModal';
 import { DialogueBox } from './components/DialogueBox';
+import { SaveRecoveryModal } from './components/SaveRecoveryModal';
 import { getDialogueSequence } from './data/narrativeDialogues';
 import {
   collectCreatureFromSave,
-  completeMarnieGuidanceInSave,
-  completeRheaContactInSave,
+  completeMarnieGuidanceSafe,
+  completeRheaContactSafe,
   createDefaultEmergedCreature,
   getNarrativeStatus,
-  loadGameSave,
-  persistGameSave,
-  resetGameSave,
+  loadGameSaveWithReport,
+  persistGameSaveSafe,
+  resetGameSaveSafe,
+  restoreBackupSave,
   STARTER_CROP_NAME,
+  startNewGameAfterDamage,
 } from './state/saveStore';
 import {
   playAdvanceGrowthSound,
@@ -27,9 +30,11 @@ import {
   playRheaContactSound,
 } from './audio/tapFeedback';
 import type {
-  ChimeraRanchSaveV4,
+  ChimeraRanchSaveV5,
   CropGrowthStage,
   NarrativeSpeakerId,
+  PersistSaveResult,
+  SaveLoadReport,
 } from './types/ranch';
 
 const REVEAL_DURATION_MS = 620;
@@ -41,7 +46,7 @@ interface ActiveDialogueState {
   lineIndex: number;
 }
 
-function getInitialDialogueState(save: ChimeraRanchSaveV4): ActiveDialogueState | null {
+function getInitialDialogueState(save: ChimeraRanchSaveV5): ActiveDialogueState | null {
   const status = getNarrativeStatus(save);
   if (status.openingGuidancePending) {
     return { speakerId: 'marnie', lineIndex: 0 };
@@ -52,26 +57,49 @@ function getInitialDialogueState(save: ChimeraRanchSaveV4): ActiveDialogueState 
   return null;
 }
 
+function needsRecoveryPrompt(report: SaveLoadReport): boolean {
+  return (
+    report.status === 'recoverable_from_backup' ||
+    report.status === 'backup_only_available' ||
+    report.status === 'corrupted_no_backup'
+  );
+}
+
 export function App() {
-  const [saveState, setSaveState] = useState<ChimeraRanchSaveV4>(() => loadGameSave());
+  const [initialReport] = useState<SaveLoadReport>(() => loadGameSaveWithReport());
+  const [saveState, setSaveState] = useState<ChimeraRanchSaveV5>(() => initialReport.save);
+  const [recoveryReport, setRecoveryReport] = useState<SaveLoadReport | null>(() =>
+    needsRecoveryPrompt(initialReport) ? initialReport : null
+  );
+  const [saveWarning, setSaveWarning] = useState<string | null>(() => initialReport.warning);
   const [justReset, setJustReset] = useState(false);
   const [isCodexOpen, setIsCodexOpen] = useState(false);
   const [collectionNotice, setCollectionNotice] = useState<CollectionNotice | null>(null);
   const [revealingPlotIds, setRevealingPlotIds] = useState<Set<string>>(() => new Set());
   const [activeDialogue, setActiveDialogue] = useState<ActiveDialogueState | null>(() =>
-    getInitialDialogueState(saveState)
+    needsRecoveryPrompt(initialReport) ? null : getInitialDialogueState(initialReport.save)
   );
 
-  const latestSaveRef = useRef<ChimeraRanchSaveV4>(saveState);
+  const latestSaveRef = useRef<ChimeraRanchSaveV5>(saveState);
   const resetTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const rheaTimerRef = useRef<number | null>(null);
   const revealTimersRef = useRef<Map<string, number>>(new Map());
 
-  const commitSave = useCallback((nextSave: ChimeraRanchSaveV4) => {
-    latestSaveRef.current = nextSave;
-    setSaveState(nextSave);
+  const applyPersistResult = useCallback((result: PersistSaveResult): ChimeraRanchSaveV5 => {
+    latestSaveRef.current = result.save;
+    setSaveState(result.save);
+    setSaveWarning(result.warning);
+    return result.save;
   }, []);
+
+  const commitVerifiedSave = useCallback(
+    (nextCandidate: ChimeraRanchSaveV5): ChimeraRanchSaveV5 => {
+      const result = persistGameSaveSafe(nextCandidate);
+      return applyPersistResult(result);
+    },
+    [applyPersistResult]
+  );
 
   useEffect(() => {
     const revealTimers = revealTimersRef.current;
@@ -97,6 +125,39 @@ export function App() {
     [saveState.plots, saveState.selectedPlotId]
   );
 
+  const handleRestoreBackup = useCallback(() => {
+    if (!recoveryReport?.backupSave) return;
+    const result = restoreBackupSave(recoveryReport.backupSave);
+    const restoredSave = applyPersistResult(result);
+    setRecoveryReport(null);
+    setActiveDialogue(getInitialDialogueState(restoredSave));
+    playPlotSelectSound(restoredSave.audioEnabled);
+  }, [applyPersistResult, recoveryReport]);
+
+  const handleRetryLoad = useCallback(() => {
+    const nextReport = loadGameSaveWithReport();
+    latestSaveRef.current = nextReport.save;
+    setSaveState(nextReport.save);
+    setSaveWarning(nextReport.warning);
+
+    if (needsRecoveryPrompt(nextReport)) {
+      setRecoveryReport(nextReport);
+      setActiveDialogue(null);
+    } else {
+      setRecoveryReport(null);
+      setActiveDialogue(getInitialDialogueState(nextReport.save));
+      playPlotSelectSound(nextReport.save.audioEnabled);
+    }
+  }, []);
+
+  const handleConfirmNewGameAfterDamage = useCallback(() => {
+    const result = startNewGameAfterDamage();
+    const freshSave = applyPersistResult(result);
+    setRecoveryReport(null);
+    setActiveDialogue(getInitialDialogueState(freshSave));
+    playPlotDeselectSound(freshSave.audioEnabled);
+  }, [applyPersistResult]);
+
   const handleSelectPlot = useCallback(
     (plotId: string) => {
       const current = latestSaveRef.current;
@@ -109,13 +170,12 @@ export function App() {
         playPlotSelectSound(current.audioEnabled);
       }
 
-      const nextSave = persistGameSave({
+      commitVerifiedSave({
         ...current,
         selectedPlotId: nextSelectedId,
       });
-      commitSave(nextSave);
     },
-    [commitSave]
+    [commitVerifiedSave]
   );
 
   const handleClearSelection = useCallback(() => {
@@ -124,12 +184,11 @@ export function App() {
       return;
     }
     playPlotDeselectSound(current.audioEnabled);
-    const nextSave = persistGameSave({
+    commitVerifiedSave({
       ...current,
       selectedPlotId: null,
     });
-    commitSave(nextSave);
-  }, [commitSave]);
+  }, [commitVerifiedSave]);
 
   const handlePreparePlot = useCallback(
     (plotId: string) => {
@@ -141,7 +200,7 @@ export function App() {
 
       playPrepareSoilSound(current.audioEnabled);
 
-      const nextSave = persistGameSave({
+      commitVerifiedSave({
         ...current,
         plots: current.plots.map((plot) =>
           plot.id === plotId
@@ -154,9 +213,8 @@ export function App() {
             : plot
         ),
       });
-      commitSave(nextSave);
     },
-    [commitSave]
+    [commitVerifiedSave]
   );
 
   const handlePlantCrop = useCallback(
@@ -169,7 +227,7 @@ export function App() {
 
       playPlantCropSound(current.audioEnabled);
 
-      const nextSave = persistGameSave({
+      commitVerifiedSave({
         ...current,
         plots: current.plots.map((plot) =>
           plot.id === plotId
@@ -186,9 +244,8 @@ export function App() {
             : plot
         ),
       });
-      commitSave(nextSave);
     },
-    [commitSave]
+    [commitVerifiedSave]
   );
 
   const handleAdvanceGrowth = useCallback(
@@ -207,7 +264,7 @@ export function App() {
       const nextStage: CropGrowthStage = target.crop.stage === 1 ? 2 : 3;
       playAdvanceGrowthSound(current.audioEnabled, nextStage === 3 ? 3 : 2);
 
-      const nextSave = persistGameSave({
+      commitVerifiedSave({
         ...current,
         plots: current.plots.map((plot) =>
           plot.id === plotId && plot.crop
@@ -222,9 +279,8 @@ export function App() {
             : plot
         ),
       });
-      commitSave(nextSave);
     },
-    [commitSave]
+    [commitVerifiedSave]
   );
 
   const handleTriggerEmergence = useCallback(
@@ -242,7 +298,7 @@ export function App() {
 
       playCreatureEmergenceSound(current.audioEnabled);
 
-      const nextSave = persistGameSave({
+      commitVerifiedSave({
         ...current,
         plots: current.plots.map((plot) =>
           plot.id === plotId
@@ -255,7 +311,6 @@ export function App() {
             : plot
         ),
       });
-      commitSave(nextSave);
 
       setRevealingPlotIds((prev) => {
         const next = new Set(prev);
@@ -279,7 +334,7 @@ export function App() {
 
       revealTimersRef.current.set(plotId, timerId);
     },
-    [commitSave]
+    [commitVerifiedSave]
   );
 
   const handleCollectCreature = useCallback(
@@ -291,7 +346,9 @@ export function App() {
       }
 
       playCollectCreatureSound(current.audioEnabled);
-      commitSave(result.nextSave);
+      latestSaveRef.current = result.nextSave;
+      setSaveState(result.nextSave);
+      setSaveWarning(result.warning);
 
       setCollectionNotice({
         creatureName: result.creatureName,
@@ -319,7 +376,7 @@ export function App() {
         }, RHEA_CONTACT_DELAY_MS);
       }
     },
-    [commitSave]
+    []
   );
 
   const handleAdvanceDialogue = useCallback(() => {
@@ -342,8 +399,8 @@ export function App() {
 
     const current = latestSaveRef.current;
     if (activeDialogue.speakerId === 'marnie') {
-      const nextSave = completeMarnieGuidanceInSave(current);
-      commitSave(nextSave);
+      const result = completeMarnieGuidanceSafe(current);
+      const nextSave = applyPersistResult(result);
 
       const nextStatus = getNarrativeStatus(nextSave);
       if (nextStatus.rheaContactAvailable) {
@@ -356,14 +413,14 @@ export function App() {
       return;
     }
 
-    const nextSave = completeRheaContactInSave(current);
-    if (!nextSave) {
+    const result = completeRheaContactSafe(current);
+    if (!result) {
       return;
     }
-    commitSave(nextSave);
+    const nextSave = applyPersistResult(result);
     playPlotSelectSound(nextSave.audioEnabled);
     setActiveDialogue(null);
-  }, [activeDialogue, commitSave]);
+  }, [activeDialogue, applyPersistResult]);
 
   const handleOpenRheaContact = useCallback(() => {
     const current = latestSaveRef.current;
@@ -384,12 +441,11 @@ export function App() {
     if (nextAudioEnabled) {
       playPlotSelectSound(true);
     }
-    const nextSave = persistGameSave({
+    commitVerifiedSave({
       ...current,
       audioEnabled: nextAudioEnabled,
     });
-    commitSave(nextSave);
-  }, [commitSave]);
+  }, [commitVerifiedSave]);
 
   const handleResetSave = useCallback(() => {
     revealTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
@@ -397,6 +453,7 @@ export function App() {
     setRevealingPlotIds(new Set());
     setCollectionNotice(null);
     setIsCodexOpen(false);
+    setRecoveryReport(null);
 
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
@@ -406,8 +463,8 @@ export function App() {
       rheaTimerRef.current = null;
     }
 
-    const fresh = resetGameSave();
-    commitSave(fresh);
+    const result = resetGameSaveSafe();
+    const fresh = applyPersistResult(result);
     setActiveDialogue(getInitialDialogueState(fresh));
     playPlotDeselectSound(fresh.audioEnabled);
     setJustReset(true);
@@ -418,7 +475,7 @@ export function App() {
     resetTimerRef.current = window.setTimeout(() => {
       setJustReset(false);
     }, 1200);
-  }, [commitSave]);
+  }, [applyPersistResult]);
 
   const handleOpenCodex = useCallback(() => {
     playPlotSelectSound(latestSaveRef.current.audioEnabled);
@@ -435,6 +492,10 @@ export function App() {
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
     }
+  }, []);
+
+  const handleDismissSaveWarning = useCallback(() => {
+    setSaveWarning(null);
   }, []);
 
   const activeSequence = activeDialogue
@@ -458,8 +519,9 @@ export function App() {
         ranchResourceBalance={saveState.ranchResourceBalance}
         codexEntry={saveState.codex.unidentified_convergence_creature}
         narrativeStatus={narrativeStatus}
-        isDialogueActive={activeSequence !== null}
+        isDialogueActive={activeSequence !== null || recoveryReport !== null}
         collectionNotice={collectionNotice}
+        saveWarning={saveWarning}
         audioEnabled={saveState.audioEnabled}
         justReset={justReset}
         onToggleAudio={handleToggleAudio}
@@ -468,6 +530,7 @@ export function App() {
         onOpenCodex={handleOpenCodex}
         onOpenRheaContact={handleOpenRheaContact}
         onDismissNotice={handleDismissNotice}
+        onDismissSaveWarning={handleDismissSaveWarning}
         onPreparePlot={handlePreparePlot}
         onPlantCrop={handlePlantCrop}
         onAdvanceGrowth={handleAdvanceGrowth}
@@ -475,7 +538,7 @@ export function App() {
         onCollectCreature={handleCollectCreature}
       />
 
-      {activeSequence && activeDialogue && (
+      {activeSequence && activeDialogue && !recoveryReport && (
         <DialogueBox
           sequence={activeSequence}
           lineIndex={activeDialogue.lineIndex}
@@ -488,6 +551,13 @@ export function App() {
         isOpen={isCodexOpen}
         entry={saveState.codex.unidentified_convergence_creature}
         onClose={handleCloseCodex}
+      />
+
+      <SaveRecoveryModal
+        report={recoveryReport}
+        onRestoreBackup={handleRestoreBackup}
+        onRetryLoad={handleRetryLoad}
+        onConfirmNewGame={handleConfirmNewGameAfterDamage}
       />
     </main>
   );

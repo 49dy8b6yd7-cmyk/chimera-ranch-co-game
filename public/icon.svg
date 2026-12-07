@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#243B32" />
+  <circle cx="256" cy="256" r="196" fill="#2F4E42" />
+  <!-- Raised Isometric Plot Base -->
+  <polygon points="104,284 256,362 256,404 104,326" fill="#B3784C" stroke="#271D19" stroke-width="14" stroke-linejoin="round" />
+  <polygon points="408,284 256,362 256,404 408,326" fill="#8E5933" stroke="#271D19" stroke-width="14" stroke-linejoin="round" />
+  <polygon points="256,206 408,284 256,362 104,284" fill="#C98E5E" stroke="#271D19" stroke-width="14" stroke-linejoin="round" />
+  <polygon points="256,226 376,284 256,342 136,284" fill="#683D29" stroke="#271D19" stroke-width="10" stroke-linejoin="round" />
+  <!-- Convergence Sprout Emblem -->
+  <path d="M 248 286 C 234 246 240 214 256 188" fill="none" stroke="#271D19" stroke-width="22" stroke-linecap="round" />
+  <path d="M 264 286 C 278 246 272 214 256 188" fill="none" stroke="#271D19" stroke-width="22" stroke-linecap="round" />
+  <path d="M 248 286 C 234 246 240 214 256 188" fill="none" stroke="#7AD975" stroke-width="12" stroke-linecap="round" />
+  <path d="M 264 286 C 278 246 272 214 256 188" fill="none" stroke="#5BB95C" stroke-width="12" stroke-linecap="round" />
+  <path d="M 250 246 C 204 220 176 242 192 270 C 204 290 232 278 250 246 Z" fill="#8FE477" stroke="#271D19" stroke-width="12" stroke-linejoin="round" />
+  <path d="M 262 246 C 308 220 336 242 320 270 C 308 290 280 278 262 246 Z" fill="#69CC63" stroke="#271D19" stroke-width="12" stroke-linejoin="round" />
+  <!-- Star Blossom & Convergence Gem -->
+  <path d="M 256 112 L 274 158 L 320 176 L 274 194 L 256 240 L 238 194 L 192 176 L 238 158 Z" fill="#FFD15C" stroke="#271D19" stroke-width="12" stroke-linejoin="round" />
+  <circle cx="256" cy="176" r="28" fill="#66F2D6" stroke="#271D19" stroke-width="12" />
+  <circle cx="247" cy="167" r="8" fill="#FFFFFF" />
+</svg>

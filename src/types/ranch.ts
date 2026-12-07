@@ -74,8 +74,9 @@ export interface NarrativeStatus {
   stage: NarrativeStage;
 }
 
-export interface ChimeraRanchSaveV4 {
-  schemaVersion: 4;
+export interface ChimeraRanchSaveV5 {
+  schemaVersion: 5;
+  saveSequence: number;
   ranchName: string;
   selectedPlotId: string | null;
   plots: RanchPlot[];
@@ -87,4 +88,29 @@ export interface ChimeraRanchSaveV4 {
   updatedAt: string;
 }
 
-export type ChimeraRanchSave = ChimeraRanchSaveV4;
+export type ChimeraRanchSave = ChimeraRanchSaveV5;
+
+export type SaveLoadStatus =
+  | 'fresh'
+  | 'loaded'
+  | 'migrated'
+  | 'recoverable_from_backup'
+  | 'backup_only_available'
+  | 'corrupted_no_backup'
+  | 'storage_unavailable';
+
+export interface PersistSaveResult {
+  ok: boolean;
+  save: ChimeraRanchSaveV5;
+  warning: string | null;
+  errorReason?: 'validation_failed' | 'storage_write_failed' | 'verification_failed';
+}
+
+export interface SaveLoadReport {
+  status: SaveLoadStatus;
+  save: ChimeraRanchSaveV5;
+  backupSave: ChimeraRanchSaveV5 | null;
+  warning: string | null;
+  recoveryMessage: string | null;
+  migratedFromVersion?: 1 | 2 | 3 | 4;
+}

@@ -1,5 +1,5 @@
 import type {
-  ChimeraRanchSaveV4,
+  ChimeraRanchSaveV5,
   CodexCreatureEntry,
   CollectedCreatureRecord,
   CreatureId,
@@ -8,9 +8,11 @@ import type {
   NarrativeProgress,
   NarrativeStage,
   NarrativeStatus,
+  PersistSaveResult,
   PlantedCrop,
   PlotStatus,
   RanchPlot,
+  SaveLoadReport,
 } from '../types/ranch';
 
 /**
@@ -18,14 +20,18 @@ import type {
  * - v1 ('chimera_ranch_save_v1'): Milestone 1 plots (id, code, label, col, row), selectedPlotId, audioEnabled.
  * - v2 ('chimera_ranch_save_v2'): Milestone 2 adds plot.status ('empty' | 'prepared' | 'planted' | 'growing') and plot.crop.
  * - v3 ('chimera_ranch_save_v3'): Milestone 3 adds 'emerged' status and plot.creature (EmergedCreature | null).
- * - v4 ('chimera_ranch_save_v4'): Milestone 4 adds ranchResourceBalance, collectedCreatures records, and persistent codex entries.
- *
- * Loading checks v4 -> v3 -> v2 -> v1 in order and upgrades older schemas safely without losing progress.
+ * - v4 ('chimera_ranch_save_v4'): Milestone 4 adds ranchResourceBalance, collectedCreatures, codex; Milestone 6 adds narrative.
+ * - v5 ('chimera_ranch_save_v5'): Milestone 7 adds monotonic saveSequence verification, pre-write validation,
+ *   1-generation local backup ('chimera_ranch_save_backup_v5'), and damaged save preservation ('chimera_ranch_save_damaged_v5').
  */
-const SAVE_STORAGE_KEY_V4 = 'chimera_ranch_save_v4';
-const LEGACY_SAVE_STORAGE_KEY_V3 = 'chimera_ranch_save_v3';
-const LEGACY_SAVE_STORAGE_KEY_V2 = 'chimera_ranch_save_v2';
-const LEGACY_SAVE_STORAGE_KEY_V1 = 'chimera_ranch_save_v1';
+export const SAVE_STORAGE_KEY_V5 = 'chimera_ranch_save_v5';
+export const SAVE_BACKUP_KEY_V5 = 'chimera_ranch_save_backup_v5';
+export const SAVE_DAMAGED_KEY_V5 = 'chimera_ranch_save_damaged_v5';
+
+export const LEGACY_SAVE_STORAGE_KEY_V4 = 'chimera_ranch_save_v4';
+export const LEGACY_SAVE_STORAGE_KEY_V3 = 'chimera_ranch_save_v3';
+export const LEGACY_SAVE_STORAGE_KEY_V2 = 'chimera_ranch_save_v2';
+export const LEGACY_SAVE_STORAGE_KEY_V1 = 'chimera_ranch_save_v1';
 
 export const STARTER_CROP_NAME = 'Convergence Sprout';
 export const FIRST_CREATURE_TEMP_NAME = 'Unidentified Convergence Creature';
@@ -87,9 +93,10 @@ export function createDefaultNarrative(): NarrativeProgress {
   };
 }
 
-export function createDefaultSave(): ChimeraRanchSaveV4 {
+export function createDefaultSave(): ChimeraRanchSaveV5 {
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
+    saveSequence: 1,
     ranchName: 'CHIMERA RANCH CO.',
     selectedPlotId: null,
     plots: INITIAL_PLOT_TEMPLATES.map(createEmptyPlot),
@@ -314,7 +321,7 @@ function normalizeNarrative(rawNarrative: unknown): NarrativeProgress {
   };
 }
 
-function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
+function buildMigratedV5(raw: Record<string, unknown>): ChimeraRanchSaveV5 {
   const plots = normalizePlots(raw.plots);
   const validIds = new Set(plots.map((p) => p.id));
   const selectedPlotId =
@@ -336,8 +343,15 @@ function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
       ? Math.floor(rawBalance)
       : fallbackEarnedBalance;
 
+  const rawSeq = raw.saveSequence;
+  const saveSequence =
+    typeof rawSeq === 'number' && Number.isFinite(rawSeq) && rawSeq >= 1
+      ? Math.floor(rawSeq)
+      : 1;
+
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
+    saveSequence,
     ranchName:
       typeof raw.ranchName === 'string' && raw.ranchName.trim()
         ? raw.ranchName
@@ -354,7 +368,136 @@ function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
   };
 }
 
-export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV4 | null {
+/**
+ * Strict structural validation run on v5 saves before persisting and during readback verification.
+ */
+export function validateSaveCandidate(candidate: unknown): candidate is ChimeraRanchSaveV5 {
+  if (!candidate || typeof candidate !== 'object') {
+    return false;
+  }
+
+  const save = candidate as Partial<ChimeraRanchSaveV5>;
+  if (save.schemaVersion !== 5) return false;
+  if (
+    typeof save.saveSequence !== 'number' ||
+    !Number.isFinite(save.saveSequence) ||
+    save.saveSequence < 1
+  ) {
+    return false;
+  }
+  if (typeof save.ranchName !== 'string' || !save.ranchName.trim()) return false;
+  if (typeof save.audioEnabled !== 'boolean') return false;
+  if (typeof save.updatedAt !== 'string' || !save.updatedAt.trim()) return false;
+  if (
+    typeof save.ranchResourceBalance !== 'number' ||
+    !Number.isFinite(save.ranchResourceBalance) ||
+    save.ranchResourceBalance < 0
+  ) {
+    return false;
+  }
+
+  if (!Array.isArray(save.plots) || save.plots.length !== INITIAL_PLOT_TEMPLATES.length) {
+    return false;
+  }
+
+  const plotIds = new Set<string>();
+  for (const plot of save.plots) {
+    if (!plot || typeof plot !== 'object' || typeof plot.id !== 'string') {
+      return false;
+    }
+    plotIds.add(plot.id);
+
+    if (
+      plot.status !== 'empty' &&
+      plot.status !== 'prepared' &&
+      plot.status !== 'planted' &&
+      plot.status !== 'growing' &&
+      plot.status !== 'emerged'
+    ) {
+      return false;
+    }
+
+    if (plot.status === 'planted' || plot.status === 'growing') {
+      if (
+        !plot.crop ||
+        plot.crop.cropId !== 'convergence_sprout' ||
+        (plot.crop.stage !== 1 && plot.crop.stage !== 2 && plot.crop.stage !== 3) ||
+        plot.creature !== null
+      ) {
+        return false;
+      }
+    } else if (plot.status === 'emerged') {
+      if (
+        !plot.creature ||
+        plot.creature.creatureId !== 'unidentified_convergence_creature' ||
+        plot.creature.collected !== false ||
+        plot.crop !== null
+      ) {
+        return false;
+      }
+    } else {
+      if (plot.crop !== null || plot.creature !== null) {
+        return false;
+      }
+    }
+  }
+
+  for (const template of INITIAL_PLOT_TEMPLATES) {
+    if (!plotIds.has(template.id)) {
+      return false;
+    }
+  }
+
+  if (
+    save.selectedPlotId !== null &&
+    (typeof save.selectedPlotId !== 'string' || !plotIds.has(save.selectedPlotId))
+  ) {
+    return false;
+  }
+
+  if (!Array.isArray(save.collectedCreatures)) {
+    return false;
+  }
+
+  const codexEntry = save.codex?.unidentified_convergence_creature;
+  if (
+    !codexEntry ||
+    typeof codexEntry.unlocked !== 'boolean' ||
+    typeof codexEntry.timesCollected !== 'number' ||
+    !Number.isFinite(codexEntry.timesCollected) ||
+    codexEntry.timesCollected < 0
+  ) {
+    return false;
+  }
+
+  if (
+    !save.narrative ||
+    typeof save.narrative.marnieGuidanceCompleted !== 'boolean' ||
+    typeof save.narrative.rheaContactCompleted !== 'boolean'
+  ) {
+    return false;
+  }
+
+  if (save.narrative.rheaContactCompleted && !save.narrative.marnieGuidanceCompleted) {
+    return false;
+  }
+
+  return true;
+}
+
+export function parseStrictV5Save(rawJson: string): ChimeraRanchSaveV5 | null {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!validateSaveCandidate(parsed)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV5 | null {
   try {
     const parsed: unknown = JSON.parse(rawJson);
     if (!parsed || typeof parsed !== 'object') {
@@ -362,13 +505,24 @@ export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV4 | null 
     }
 
     const candidate = parsed as Record<string, unknown>;
+    if (candidate.schemaVersion === 5) {
+      return validateSaveCandidate(candidate) ? candidate : null;
+    }
+
     if (
       candidate.schemaVersion === 4 ||
       candidate.schemaVersion === 3 ||
       candidate.schemaVersion === 2 ||
       candidate.schemaVersion === 1
     ) {
-      return buildMigratedV4(candidate);
+      if (candidate.schemaVersion !== 1 && !Array.isArray(candidate.plots)) {
+        return null;
+      }
+      if (candidate.schemaVersion === 1 && !Array.isArray(candidate.plots)) {
+        return null;
+      }
+      const migrated = buildMigratedV5(candidate);
+      return validateSaveCandidate(migrated) ? migrated : null;
     }
 
     return null;
@@ -377,72 +531,366 @@ export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV4 | null 
   }
 }
 
-export function loadGameSave(): ChimeraRanchSaveV4 {
+function getLocalStorageSafe(): Storage | null {
   try {
-    const rawV4 = window.localStorage.getItem(SAVE_STORAGE_KEY_V4);
-    if (rawV4) {
-      const loadedV4 = parseAndMigrateSave(rawV4);
-      if (loadedV4) {
-        return loadedV4;
-      }
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return null;
     }
-
-    const rawV3 = window.localStorage.getItem(LEGACY_SAVE_STORAGE_KEY_V3);
-    if (rawV3) {
-      const migratedFromV3 = parseAndMigrateSave(rawV3);
-      if (migratedFromV3) {
-        return persistGameSave(migratedFromV3);
-      }
-    }
-
-    const rawV2 = window.localStorage.getItem(LEGACY_SAVE_STORAGE_KEY_V2);
-    if (rawV2) {
-      const migratedFromV2 = parseAndMigrateSave(rawV2);
-      if (migratedFromV2) {
-        return persistGameSave(migratedFromV2);
-      }
-    }
-
-    const rawV1 = window.localStorage.getItem(LEGACY_SAVE_STORAGE_KEY_V1);
-    if (rawV1) {
-      const migratedFromV1 = parseAndMigrateSave(rawV1);
-      if (migratedFromV1) {
-        return persistGameSave(migratedFromV1);
-      }
-    }
-
-    const fresh = createDefaultSave();
-    return persistGameSave(fresh);
+    return window.localStorage;
   } catch {
-    return createDefaultSave();
+    return null;
   }
 }
 
-export function persistGameSave(save: ChimeraRanchSaveV4): ChimeraRanchSaveV4 {
-  const nextSave: ChimeraRanchSaveV4 = {
+function safeReadStorage(
+  storage: Storage,
+  key: string
+): { ok: true; value: string | null } | { ok: false } {
+  try {
+    return { ok: true, value: storage.getItem(key) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function safeWriteStorage(storage: Storage, key: string, value: string): boolean {
+  try {
+    storage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeRemoveStorage(storage: Storage, key: string): void {
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Graceful no-op
+  }
+}
+
+function preserveDamagedSnapshot(storage: Storage, rawDamaged: string): void {
+  safeWriteStorage(storage, SAVE_DAMAGED_KEY_V5, rawDamaged);
+}
+
+/**
+ * Validates, backs up the previous valid v5 primary save, writes the new v5 save,
+ * and verifies readback parsing. Never discards valid data if validation or storage fails.
+ */
+export function persistGameSaveSafe(save: ChimeraRanchSaveV5): PersistSaveResult {
+  const candidate: ChimeraRanchSaveV5 = {
     ...save,
-    schemaVersion: 4,
+    schemaVersion: 5,
+    saveSequence: Math.max(1, Math.floor((save.saveSequence || 0) + 1)),
     updatedAt: new Date().toISOString(),
   };
 
-  try {
-    window.localStorage.setItem(SAVE_STORAGE_KEY_V4, JSON.stringify(nextSave));
-  } catch {
-    // Graceful no-op if storage is restricted
+  if (!validateSaveCandidate(candidate)) {
+    return {
+      ok: false,
+      save,
+      errorReason: 'validation_failed',
+      warning: 'Changes could not be validated for saving. Previous saved data was left intact.',
+    };
   }
 
-  return nextSave;
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(candidate);
+  } catch {
+    return {
+      ok: false,
+      save,
+      errorReason: 'validation_failed',
+      warning: 'Changes could not be prepared for saving. Previous saved data was left intact.',
+    };
+  }
+
+  const storage = getLocalStorageSafe();
+  if (!storage) {
+    return {
+      ok: false,
+      save: candidate,
+      errorReason: 'storage_write_failed',
+      warning:
+        'Browser storage is unavailable. Your ranch continues in memory for this session, but progress may not survive closing.',
+    };
+  }
+
+  // Promote existing valid primary save into the 1-generation backup slot before replacing it.
+  const previousPrimary = safeReadStorage(storage, SAVE_STORAGE_KEY_V5);
+  if (previousPrimary.ok && previousPrimary.value !== null) {
+    const validPrevious = parseStrictV5Save(previousPrimary.value);
+    if (validPrevious) {
+      safeWriteStorage(storage, SAVE_BACKUP_KEY_V5, previousPrimary.value);
+    }
+  }
+
+  const wrotePrimary = safeWriteStorage(storage, SAVE_STORAGE_KEY_V5, serialized);
+  if (!wrotePrimary) {
+    return {
+      ok: false,
+      save: candidate,
+      errorReason: 'storage_write_failed',
+      warning:
+        'Could not write progress to device storage (storage may be full or restricted). Active session remains playable in memory.',
+    };
+  }
+
+  const verifiedRead = safeReadStorage(storage, SAVE_STORAGE_KEY_V5);
+  if (!verifiedRead.ok || verifiedRead.value === null) {
+    return {
+      ok: false,
+      save: candidate,
+      errorReason: 'verification_failed',
+      warning:
+        'Saved data could not be verified after writing. Active session remains playable in memory.',
+    };
+  }
+
+  const parsedBack = parseStrictV5Save(verifiedRead.value);
+  if (!parsedBack || parsedBack.saveSequence !== candidate.saveSequence) {
+    return {
+      ok: false,
+      save: candidate,
+      errorReason: 'verification_failed',
+      warning:
+        'Saved data verification did not match. Active session remains playable in memory.',
+    };
+  }
+
+  return {
+    ok: true,
+    save: parsedBack,
+    warning: null,
+  };
 }
 
-export function resetGameSave(): ChimeraRanchSaveV4 {
+function findRecoverableBackup(storage: Storage): ChimeraRanchSaveV5 | null {
+  const backupRead = safeReadStorage(storage, SAVE_BACKUP_KEY_V5);
+  if (backupRead.ok && backupRead.value !== null) {
+    const parsedBackup = parseStrictV5Save(backupRead.value);
+    if (parsedBackup) {
+      return parsedBackup;
+    }
+  }
+
+  // Also check legacy v4 if v5 primary became unreadable before backup existed
+  const legacyV4Read = safeReadStorage(storage, LEGACY_SAVE_STORAGE_KEY_V4);
+  if (legacyV4Read.ok && legacyV4Read.value !== null) {
+    const parsedLegacy = parseAndMigrateSave(legacyV4Read.value);
+    if (parsedLegacy) {
+      return parsedLegacy;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Distinguishes fresh saves, valid loads, legacy migrations (v1-v4 -> v5),
+ * missing/damaged primary saves with valid backup recovery, unreadable saves
+ * with no backup, and unavailable browser storage.
+ */
+export function loadGameSaveWithReport(): SaveLoadReport {
+  const storage = getLocalStorageSafe();
+  if (!storage) {
+    return {
+      status: 'storage_unavailable',
+      save: createDefaultSave(),
+      backupSave: null,
+      warning:
+        'Browser storage is unavailable. Progress will stay active during this session but may not persist after closing.',
+      recoveryMessage: null,
+    };
+  }
+
+  const primaryRead = safeReadStorage(storage, SAVE_STORAGE_KEY_V5);
+  if (!primaryRead.ok) {
+    return {
+      status: 'storage_unavailable',
+      save: createDefaultSave(),
+      backupSave: null,
+      warning:
+        'Could not read device storage. Progress will stay active in memory during this session.',
+      recoveryMessage: null,
+    };
+  }
+
+  // 1. Primary v5 exists
+  if (primaryRead.value !== null) {
+    const parsedPrimary = parseStrictV5Save(primaryRead.value);
+    if (parsedPrimary) {
+      return {
+        status: 'loaded',
+        save: parsedPrimary,
+        backupSave: null,
+        warning: null,
+        recoveryMessage: null,
+      };
+    }
+
+    // Primary v5 exists but is malformed/unreadable
+    preserveDamagedSnapshot(storage, primaryRead.value);
+    const backup = findRecoverableBackup(storage);
+    if (backup) {
+      return {
+        status: 'recoverable_from_backup',
+        save: backup,
+        backupSave: backup,
+        warning: null,
+        recoveryMessage:
+          'Your primary ranch save could not be read, but a valid local backup was found.',
+      };
+    }
+
+    return {
+      status: 'corrupted_no_backup',
+      save: createDefaultSave(),
+      backupSave: null,
+      warning: null,
+      recoveryMessage:
+        'Your saved ranch progress could not be read, and no valid backup was found.',
+    };
+  }
+
+  // 2. Primary v5 is missing — check dedicated backup before assuming fresh player
+  const backupRead = safeReadStorage(storage, SAVE_BACKUP_KEY_V5);
+  if (backupRead.ok && backupRead.value !== null) {
+    const parsedBackup = parseStrictV5Save(backupRead.value);
+    if (parsedBackup) {
+      return {
+        status: 'backup_only_available',
+        save: parsedBackup,
+        backupSave: parsedBackup,
+        warning: null,
+        recoveryMessage:
+          'Your primary ranch save is missing, but a recent local backup was found.',
+      };
+    }
+
+    preserveDamagedSnapshot(storage, backupRead.value);
+    return {
+      status: 'corrupted_no_backup',
+      save: createDefaultSave(),
+      backupSave: null,
+      warning: null,
+      recoveryMessage:
+        'Your backup ranch save could not be read, and no primary save was found.',
+    };
+  }
+
+  // 3. Check legacy v4 -> v3 -> v2 -> v1 migrations
+  const legacyKeys: Array<{ key: string; version: 4 | 3 | 2 | 1 }> = [
+    { key: LEGACY_SAVE_STORAGE_KEY_V4, version: 4 },
+    { key: LEGACY_SAVE_STORAGE_KEY_V3, version: 3 },
+    { key: LEGACY_SAVE_STORAGE_KEY_V2, version: 2 },
+    { key: LEGACY_SAVE_STORAGE_KEY_V1, version: 1 },
+  ];
+
+  for (const legacy of legacyKeys) {
+    const legacyRead = safeReadStorage(storage, legacy.key);
+    if (legacyRead.ok && legacyRead.value !== null) {
+      const migrated = parseAndMigrateSave(legacyRead.value);
+      if (migrated) {
+        const persisted = persistGameSaveSafe(migrated);
+        return {
+          status: 'migrated',
+          save: persisted.save,
+          backupSave: null,
+          warning: persisted.warning,
+          recoveryMessage: null,
+          migratedFromVersion: legacy.version,
+        };
+      }
+
+      // Legacy save existed but was malformed
+      preserveDamagedSnapshot(storage, legacyRead.value);
+      return {
+        status: 'corrupted_no_backup',
+        save: createDefaultSave(),
+        backupSave: null,
+        warning: null,
+        recoveryMessage:
+          'An earlier ranch save was found, but its data could not be read.',
+      };
+    }
+  }
+
+  // 4. Check if a previously preserved damaged marker exists with no active primary/backup
+  const damagedRead = safeReadStorage(storage, SAVE_DAMAGED_KEY_V5);
+  if (damagedRead.ok && damagedRead.value !== null) {
+    return {
+      status: 'corrupted_no_backup',
+      save: createDefaultSave(),
+      backupSave: null,
+      warning: null,
+      recoveryMessage:
+        'Saved ranch progress could not be loaded previously and remains unreadable.',
+    };
+  }
+
+  // 5. Genuine brand-new player
   const fresh = createDefaultSave();
-  return persistGameSave(fresh);
+  const persisted = persistGameSaveSafe(fresh);
+  return {
+    status: persisted.ok ? 'fresh' : 'storage_unavailable',
+    save: persisted.save,
+    backupSave: null,
+    warning: persisted.warning,
+    recoveryMessage: null,
+  };
+}
+
+export function restoreBackupSave(backup: ChimeraRanchSaveV5): PersistSaveResult {
+  const result = persistGameSaveSafe(backup);
+  if (result.ok) {
+    const storage = getLocalStorageSafe();
+    if (storage) {
+      safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V5);
+    }
+  }
+  return result;
+}
+
+export function startNewGameAfterDamage(): PersistSaveResult {
+  const storage = getLocalStorageSafe();
+  if (storage) {
+    safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V5);
+    safeRemoveStorage(storage, SAVE_BACKUP_KEY_V5);
+  }
+  const fresh = createDefaultSave();
+  return persistGameSaveSafe(fresh);
+}
+
+export function loadGameSave(): ChimeraRanchSaveV5 {
+  return loadGameSaveWithReport().save;
+}
+
+export function persistGameSave(save: ChimeraRanchSaveV5): ChimeraRanchSaveV5 {
+  return persistGameSaveSafe(save).save;
+}
+
+export function resetGameSaveSafe(): PersistSaveResult {
+  const storage = getLocalStorageSafe();
+  if (storage) {
+    safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V5);
+  }
+  const fresh = createDefaultSave();
+  return persistGameSaveSafe(fresh);
+}
+
+export function resetGameSave(): ChimeraRanchSaveV5 {
+  return resetGameSaveSafe().save;
 }
 
 export interface CollectCreatureResult {
-  nextSave: ChimeraRanchSaveV4;
+  nextSave: ChimeraRanchSaveV5;
   creatureName: string;
   rewardAmount: number;
+  persisted: boolean;
+  warning: string | null;
 }
 
 /**
@@ -452,7 +900,7 @@ export interface CollectCreatureResult {
  * - Appends a persistent CollectedCreatureRecord and updates Codex counts.
  */
 export function collectCreatureFromSave(
-  save: ChimeraRanchSaveV4,
+  save: ChimeraRanchSaveV5,
   plotId: string
 ): CollectCreatureResult | null {
   const target = save.plots.find((plot) => plot.id === plotId);
@@ -478,7 +926,7 @@ export function collectCreatureFromSave(
     collectedAt: nowIso,
   };
 
-  const nextSave = persistGameSave({
+  const persistResult = persistGameSaveSafe({
     ...save,
     ranchResourceBalance: save.ranchResourceBalance + COLLECTION_REWARD_AMOUNT,
     collectedCreatures: [...save.collectedCreatures, record],
@@ -505,13 +953,15 @@ export function collectCreatureFromSave(
   });
 
   return {
-    nextSave,
+    nextSave: persistResult.save,
     creatureName: creature.name,
     rewardAmount: COLLECTION_REWARD_AMOUNT,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
   };
 }
 
-export function getNarrativeStatus(save: ChimeraRanchSaveV4): NarrativeStatus {
+export function getNarrativeStatus(save: ChimeraRanchSaveV5): NarrativeStatus {
   const firstCreatureCollected =
     save.collectedCreatures.length > 0 ||
     save.codex.unidentified_convergence_creature.timesCollected > 0;
@@ -545,11 +995,11 @@ export function getNarrativeStatus(save: ChimeraRanchSaveV4): NarrativeStatus {
   };
 }
 
-export function completeMarnieGuidanceInSave(save: ChimeraRanchSaveV4): ChimeraRanchSaveV4 {
+export function completeMarnieGuidanceSafe(save: ChimeraRanchSaveV5): PersistSaveResult {
   if (save.narrative.marnieGuidanceCompleted) {
-    return save;
+    return { ok: true, save, warning: null };
   }
-  return persistGameSave({
+  return persistGameSaveSafe({
     ...save,
     narrative: {
       ...save.narrative,
@@ -558,21 +1008,32 @@ export function completeMarnieGuidanceInSave(save: ChimeraRanchSaveV4): ChimeraR
   });
 }
 
-export function completeRheaContactInSave(
-  save: ChimeraRanchSaveV4
-): ChimeraRanchSaveV4 | null {
+export function completeMarnieGuidanceInSave(save: ChimeraRanchSaveV5): ChimeraRanchSaveV5 {
+  return completeMarnieGuidanceSafe(save).save;
+}
+
+export function completeRheaContactSafe(
+  save: ChimeraRanchSaveV5
+): PersistSaveResult | null {
   const status = getNarrativeStatus(save);
   if (!status.firstCreatureCollected || !status.marnieGuidanceCompleted) {
     return null;
   }
   if (status.rheaContactCompleted) {
-    return save;
+    return { ok: true, save, warning: null };
   }
-  return persistGameSave({
+  return persistGameSaveSafe({
     ...save,
     narrative: {
       marnieGuidanceCompleted: true,
       rheaContactCompleted: true,
     },
   });
+}
+
+export function completeRheaContactInSave(
+  save: ChimeraRanchSaveV5
+): ChimeraRanchSaveV5 | null {
+  const result = completeRheaContactSafe(save);
+  return result ? result.save : null;
 }
