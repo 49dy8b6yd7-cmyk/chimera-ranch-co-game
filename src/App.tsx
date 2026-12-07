@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RanchScene } from './components/RanchScene';
-import { HudOverlay } from './components/HudOverlay';
+import { HudOverlay, type CollectionNotice } from './components/HudOverlay';
+import { CodexModal } from './components/CodexModal';
 import {
+  collectCreatureFromSave,
   createDefaultEmergedCreature,
   loadGameSave,
   persistGameSave,
@@ -10,21 +12,27 @@ import {
 } from './state/saveStore';
 import {
   playAdvanceGrowthSound,
+  playCollectCreatureSound,
   playCreatureEmergenceSound,
   playPlantCropSound,
   playPlotDeselectSound,
   playPlotSelectSound,
   playPrepareSoilSound,
 } from './audio/tapFeedback';
-import type { ChimeraRanchSaveV3, CropGrowthStage } from './types/ranch';
+import type { ChimeraRanchSaveV4, CropGrowthStage } from './types/ranch';
 
 const REVEAL_DURATION_MS = 620;
+const NOTICE_DURATION_MS = 3200;
 
 export function App() {
-  const [saveState, setSaveState] = useState<ChimeraRanchSaveV3>(() => loadGameSave());
+  const [saveState, setSaveState] = useState<ChimeraRanchSaveV4>(() => loadGameSave());
   const [justReset, setJustReset] = useState(false);
+  const [isCodexOpen, setIsCodexOpen] = useState(false);
+  const [collectionNotice, setCollectionNotice] = useState<CollectionNotice | null>(null);
   const [revealingPlotIds, setRevealingPlotIds] = useState<Set<string>>(() => new Set());
+
   const resetTimerRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
   const revealTimersRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
@@ -32,6 +40,9 @@ export function App() {
     return () => {
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);
+      }
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
       }
       revealTimers.forEach((timerId) => window.clearTimeout(timerId));
       revealTimers.clear();
@@ -222,6 +233,31 @@ export function App() {
     [saveState]
   );
 
+  const handleCollectCreature = useCallback(
+    (plotId: string) => {
+      const result = collectCreatureFromSave(saveState, plotId);
+      if (!result) {
+        return;
+      }
+
+      playCollectCreatureSound(saveState.audioEnabled);
+      setSaveState(result.nextSave);
+
+      setCollectionNotice({
+        creatureName: result.creatureName,
+        rewardAmount: result.rewardAmount,
+      });
+
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+      noticeTimerRef.current = window.setTimeout(() => {
+        setCollectionNotice(null);
+      }, NOTICE_DURATION_MS);
+    },
+    [saveState]
+  );
+
   const handleToggleAudio = useCallback(() => {
     const nextAudioEnabled = !saveState.audioEnabled;
     if (nextAudioEnabled) {
@@ -238,6 +274,12 @@ export function App() {
     revealTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
     revealTimersRef.current.clear();
     setRevealingPlotIds(new Set());
+    setCollectionNotice(null);
+    setIsCodexOpen(false);
+
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
 
     const fresh = resetGameSave();
     setSaveState(fresh);
@@ -250,6 +292,23 @@ export function App() {
     resetTimerRef.current = window.setTimeout(() => {
       setJustReset(false);
     }, 1200);
+  }, []);
+
+  const handleOpenCodex = useCallback(() => {
+    playPlotSelectSound(saveState.audioEnabled);
+    setIsCodexOpen(true);
+  }, [saveState.audioEnabled]);
+
+  const handleCloseCodex = useCallback(() => {
+    playPlotDeselectSound(saveState.audioEnabled);
+    setIsCodexOpen(false);
+  }, [saveState.audioEnabled]);
+
+  const handleDismissNotice = useCallback(() => {
+    setCollectionNotice(null);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
   }, []);
 
   return (
@@ -266,15 +325,27 @@ export function App() {
         ranchName={saveState.ranchName}
         selectedPlot={selectedPlot}
         plots={saveState.plots}
+        ranchResourceBalance={saveState.ranchResourceBalance}
+        codexEntry={saveState.codex.unidentified_convergence_creature}
+        collectionNotice={collectionNotice}
         audioEnabled={saveState.audioEnabled}
         justReset={justReset}
         onToggleAudio={handleToggleAudio}
         onDeselectPlot={handleClearSelection}
         onResetSave={handleResetSave}
+        onOpenCodex={handleOpenCodex}
+        onDismissNotice={handleDismissNotice}
         onPreparePlot={handlePreparePlot}
         onPlantCrop={handlePlantCrop}
         onAdvanceGrowth={handleAdvanceGrowth}
         onTriggerEmergence={handleTriggerEmergence}
+        onCollectCreature={handleCollectCreature}
+      />
+
+      <CodexModal
+        isOpen={isCodexOpen}
+        entry={saveState.codex.unidentified_convergence_creature}
+        onClose={handleCloseCodex}
       />
     </main>
   );

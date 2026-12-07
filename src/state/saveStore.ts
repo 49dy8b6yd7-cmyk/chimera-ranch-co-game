@@ -1,5 +1,8 @@
 import type {
-  ChimeraRanchSaveV3,
+  ChimeraRanchSaveV4,
+  CodexCreatureEntry,
+  CollectedCreatureRecord,
+  CreatureId,
   CropGrowthStage,
   EmergedCreature,
   PlantedCrop,
@@ -12,10 +15,12 @@ import type {
  * - v1 ('chimera_ranch_save_v1'): Milestone 1 plots (id, code, label, col, row), selectedPlotId, audioEnabled.
  * - v2 ('chimera_ranch_save_v2'): Milestone 2 adds plot.status ('empty' | 'prepared' | 'planted' | 'growing') and plot.crop.
  * - v3 ('chimera_ranch_save_v3'): Milestone 3 adds 'emerged' status and plot.creature (EmergedCreature | null).
+ * - v4 ('chimera_ranch_save_v4'): Milestone 4 adds ranchResourceBalance, collectedCreatures records, and persistent codex entries.
  *
- * Loading checks v3 -> v2 -> v1 in order and upgrades older schemas in place without wiping player state.
+ * Loading checks v4 -> v3 -> v2 -> v1 in order and upgrades older schemas safely without losing progress.
  */
-const SAVE_STORAGE_KEY_V3 = 'chimera_ranch_save_v3';
+const SAVE_STORAGE_KEY_V4 = 'chimera_ranch_save_v4';
+const LEGACY_SAVE_STORAGE_KEY_V3 = 'chimera_ranch_save_v3';
 const LEGACY_SAVE_STORAGE_KEY_V2 = 'chimera_ranch_save_v2';
 const LEGACY_SAVE_STORAGE_KEY_V1 = 'chimera_ranch_save_v1';
 
@@ -23,6 +28,9 @@ export const STARTER_CROP_NAME = 'Convergence Sprout';
 export const FIRST_CREATURE_TEMP_NAME = 'Unidentified Convergence Creature';
 export const FIRST_CREATURE_DESCRIPTION =
   'A gentle, sprout-crowned ranch creature that emerged from a mature Convergence Sprout.';
+
+export const RANCH_RESOURCE_NAME = 'Ranch Resource';
+export const COLLECTION_REWARD_AMOUNT = 10;
 
 const INITIAL_PLOT_TEMPLATES: Array<Pick<RanchPlot, 'id' | 'code' | 'label' | 'col' | 'row'>> = [
   { id: 'plot-01', code: '01', label: 'Plot 01', col: 0, row: 0 },
@@ -51,12 +59,29 @@ export function createDefaultEmergedCreature(): EmergedCreature {
   };
 }
 
-export function createDefaultSave(): ChimeraRanchSaveV3 {
+export function createDefaultCodex(): Record<CreatureId, CodexCreatureEntry> {
   return {
-    schemaVersion: 3,
+    unidentified_convergence_creature: {
+      creatureId: 'unidentified_convergence_creature',
+      name: FIRST_CREATURE_TEMP_NAME,
+      description: FIRST_CREATURE_DESCRIPTION,
+      unlocked: false,
+      timesCollected: 0,
+      firstCollectedAt: null,
+      lastCollectedAt: null,
+    },
+  };
+}
+
+export function createDefaultSave(): ChimeraRanchSaveV4 {
+  return {
+    schemaVersion: 4,
     ranchName: 'CHIMERA RANCH CO.',
     selectedPlotId: null,
     plots: INITIAL_PLOT_TEMPLATES.map(createEmptyPlot),
+    ranchResourceBalance: 0,
+    collectedCreatures: [],
+    codex: createDefaultCodex(),
     audioEnabled: true,
     updatedAt: new Date().toISOString(),
   };
@@ -177,7 +202,89 @@ function normalizePlots(rawPlots: unknown): RanchPlot[] {
   });
 }
 
-function buildMigratedV3(raw: Record<string, unknown>): ChimeraRanchSaveV3 {
+function normalizeCollectedRecords(rawRecords: unknown): CollectedCreatureRecord[] {
+  if (!Array.isArray(rawRecords)) {
+    return [];
+  }
+
+  const normalized: CollectedCreatureRecord[] = [];
+  for (const entry of rawRecords) {
+    if (!entry || typeof entry !== 'object') continue;
+    const candidate = entry as Partial<CollectedCreatureRecord>;
+    if (typeof candidate.recordId !== 'string' || !candidate.recordId.trim()) continue;
+
+    normalized.push({
+      recordId: candidate.recordId,
+      creatureId: 'unidentified_convergence_creature',
+      name:
+        typeof candidate.name === 'string' && candidate.name.trim()
+          ? candidate.name
+          : FIRST_CREATURE_TEMP_NAME,
+      sourcePlotId:
+        typeof candidate.sourcePlotId === 'string' ? candidate.sourcePlotId : 'plot-01',
+      rewardAmount:
+        typeof candidate.rewardAmount === 'number' &&
+        Number.isFinite(candidate.rewardAmount) &&
+        candidate.rewardAmount >= 0
+          ? candidate.rewardAmount
+          : COLLECTION_REWARD_AMOUNT,
+      collectedAt:
+        typeof candidate.collectedAt === 'string'
+          ? candidate.collectedAt
+          : new Date().toISOString(),
+    });
+  }
+
+  return normalized;
+}
+
+function normalizeCodex(
+  rawCodex: unknown,
+  collectedRecords: CollectedCreatureRecord[]
+): Record<CreatureId, CodexCreatureEntry> {
+  const defaults = createDefaultCodex();
+  const baseEntry = defaults.unidentified_convergence_creature;
+
+  const rawEntry =
+    rawCodex &&
+    typeof rawCodex === 'object' &&
+    (rawCodex as Record<string, unknown>).unidentified_convergence_creature &&
+    typeof (rawCodex as Record<string, unknown>).unidentified_convergence_creature === 'object'
+      ? ((rawCodex as Record<string, unknown>)
+          .unidentified_convergence_creature as Partial<CodexCreatureEntry>)
+      : null;
+
+  const rawTimes =
+    rawEntry &&
+    typeof rawEntry.timesCollected === 'number' &&
+    Number.isFinite(rawEntry.timesCollected) &&
+    rawEntry.timesCollected >= 0
+      ? Math.floor(rawEntry.timesCollected)
+      : 0;
+
+  const timesCollected = Math.max(rawTimes, collectedRecords.length);
+  const unlocked = timesCollected > 0;
+
+  return {
+    unidentified_convergence_creature: {
+      ...baseEntry,
+      unlocked,
+      timesCollected,
+      firstCollectedAt: unlocked
+        ? typeof rawEntry?.firstCollectedAt === 'string'
+          ? rawEntry.firstCollectedAt
+          : collectedRecords[0]?.collectedAt ?? null
+        : null,
+      lastCollectedAt: unlocked
+        ? typeof rawEntry?.lastCollectedAt === 'string'
+          ? rawEntry.lastCollectedAt
+          : collectedRecords[collectedRecords.length - 1]?.collectedAt ?? null
+        : null,
+    },
+  };
+}
+
+function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
   const plots = normalizePlots(raw.plots);
   const validIds = new Set(plots.map((p) => p.id));
   const selectedPlotId =
@@ -185,21 +292,33 @@ function buildMigratedV3(raw: Record<string, unknown>): ChimeraRanchSaveV3 {
       ? raw.selectedPlotId
       : null;
 
+  const collectedCreatures = normalizeCollectedRecords(raw.collectedCreatures);
+  const codex = normalizeCodex(raw.codex, collectedCreatures);
+
+  const rawBalance = raw.ranchResourceBalance;
+  const ranchResourceBalance =
+    typeof rawBalance === 'number' && Number.isFinite(rawBalance) && rawBalance >= 0
+      ? Math.floor(rawBalance)
+      : 0;
+
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     ranchName:
       typeof raw.ranchName === 'string' && raw.ranchName.trim()
         ? raw.ranchName
         : 'CHIMERA RANCH CO.',
     selectedPlotId,
     plots,
+    ranchResourceBalance,
+    collectedCreatures,
+    codex,
     audioEnabled: typeof raw.audioEnabled === 'boolean' ? raw.audioEnabled : true,
     updatedAt:
       typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
   };
 }
 
-export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV3 | null {
+export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV4 | null {
   try {
     const parsed: unknown = JSON.parse(rawJson);
     if (!parsed || typeof parsed !== 'object') {
@@ -208,11 +327,12 @@ export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV3 | null 
 
     const candidate = parsed as Record<string, unknown>;
     if (
+      candidate.schemaVersion === 4 ||
       candidate.schemaVersion === 3 ||
       candidate.schemaVersion === 2 ||
       candidate.schemaVersion === 1
     ) {
-      return buildMigratedV3(candidate);
+      return buildMigratedV4(candidate);
     }
 
     return null;
@@ -221,13 +341,21 @@ export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV3 | null 
   }
 }
 
-export function loadGameSave(): ChimeraRanchSaveV3 {
+export function loadGameSave(): ChimeraRanchSaveV4 {
   try {
-    const rawV3 = window.localStorage.getItem(SAVE_STORAGE_KEY_V3);
+    const rawV4 = window.localStorage.getItem(SAVE_STORAGE_KEY_V4);
+    if (rawV4) {
+      const loadedV4 = parseAndMigrateSave(rawV4);
+      if (loadedV4) {
+        return loadedV4;
+      }
+    }
+
+    const rawV3 = window.localStorage.getItem(LEGACY_SAVE_STORAGE_KEY_V3);
     if (rawV3) {
-      const loadedV3 = parseAndMigrateSave(rawV3);
-      if (loadedV3) {
-        return loadedV3;
+      const migratedFromV3 = parseAndMigrateSave(rawV3);
+      if (migratedFromV3) {
+        return persistGameSave(migratedFromV3);
       }
     }
 
@@ -254,15 +382,15 @@ export function loadGameSave(): ChimeraRanchSaveV3 {
   }
 }
 
-export function persistGameSave(save: ChimeraRanchSaveV3): ChimeraRanchSaveV3 {
-  const nextSave: ChimeraRanchSaveV3 = {
+export function persistGameSave(save: ChimeraRanchSaveV4): ChimeraRanchSaveV4 {
+  const nextSave: ChimeraRanchSaveV4 = {
     ...save,
-    schemaVersion: 3,
+    schemaVersion: 4,
     updatedAt: new Date().toISOString(),
   };
 
   try {
-    window.localStorage.setItem(SAVE_STORAGE_KEY_V3, JSON.stringify(nextSave));
+    window.localStorage.setItem(SAVE_STORAGE_KEY_V4, JSON.stringify(nextSave));
   } catch {
     // Graceful no-op if storage is restricted
   }
@@ -270,7 +398,79 @@ export function persistGameSave(save: ChimeraRanchSaveV3): ChimeraRanchSaveV3 {
   return nextSave;
 }
 
-export function resetGameSave(): ChimeraRanchSaveV3 {
+export function resetGameSave(): ChimeraRanchSaveV4 {
   const fresh = createDefaultSave();
   return persistGameSave(fresh);
+}
+
+export interface CollectCreatureResult {
+  nextSave: ChimeraRanchSaveV4;
+  creatureName: string;
+  rewardAmount: number;
+}
+
+/**
+ * Atomically collects an emerged, uncollected creature from a plot:
+ * - Resets the plot back to 'empty' so it cannot be collected twice.
+ * - Awards COLLECTION_REWARD_AMOUNT exactly once.
+ * - Appends a persistent CollectedCreatureRecord and updates Codex counts.
+ */
+export function collectCreatureFromSave(
+  save: ChimeraRanchSaveV4,
+  plotId: string
+): CollectCreatureResult | null {
+  const target = save.plots.find((plot) => plot.id === plotId);
+  if (
+    !target ||
+    target.status !== 'emerged' ||
+    !target.creature ||
+    target.creature.collected !== false
+  ) {
+    return null;
+  }
+
+  const nowIso = new Date().toISOString();
+  const creature = target.creature;
+  const currentEntry = save.codex[creature.creatureId];
+
+  const record: CollectedCreatureRecord = {
+    recordId: `${plotId}-${Date.now()}-${save.collectedCreatures.length + 1}`,
+    creatureId: creature.creatureId,
+    name: creature.name,
+    sourcePlotId: plotId,
+    rewardAmount: COLLECTION_REWARD_AMOUNT,
+    collectedAt: nowIso,
+  };
+
+  const nextSave = persistGameSave({
+    ...save,
+    ranchResourceBalance: save.ranchResourceBalance + COLLECTION_REWARD_AMOUNT,
+    collectedCreatures: [...save.collectedCreatures, record],
+    codex: {
+      ...save.codex,
+      [creature.creatureId]: {
+        ...currentEntry,
+        unlocked: true,
+        timesCollected: currentEntry.timesCollected + 1,
+        firstCollectedAt: currentEntry.firstCollectedAt ?? nowIso,
+        lastCollectedAt: nowIso,
+      },
+    },
+    plots: save.plots.map((plot) =>
+      plot.id === plotId
+        ? {
+            ...plot,
+            status: 'empty',
+            crop: null,
+            creature: null,
+          }
+        : plot
+    ),
+  });
+
+  return {
+    nextSave,
+    creatureName: creature.name,
+    rewardAmount: COLLECTION_REWARD_AMOUNT,
+  };
 }

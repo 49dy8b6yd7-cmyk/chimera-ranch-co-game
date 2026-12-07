@@ -4,27 +4,41 @@ import {
   VolumeX,
   RotateCcw,
   Check,
+  CheckCircle2,
   Shovel,
   Sprout,
   Sun,
   Sunrise,
+  BookOpen,
   X,
 } from 'lucide-react';
-import type { RanchPlot } from '../types/ranch';
+import type { CodexCreatureEntry, RanchPlot } from '../types/ranch';
+import { RANCH_RESOURCE_NAME } from '../state/saveStore';
+
+export interface CollectionNotice {
+  creatureName: string;
+  rewardAmount: number;
+}
 
 interface HudOverlayProps {
   ranchName: string;
   selectedPlot: RanchPlot | null;
   plots: RanchPlot[];
+  ranchResourceBalance: number;
+  codexEntry: CodexCreatureEntry;
+  collectionNotice: CollectionNotice | null;
   audioEnabled: boolean;
   justReset: boolean;
   onToggleAudio: () => void;
   onDeselectPlot: () => void;
   onResetSave: () => void;
+  onOpenCodex: () => void;
+  onDismissNotice: () => void;
   onPreparePlot: (plotId: string) => void;
   onPlantCrop: (plotId: string) => void;
   onAdvanceGrowth: (plotId: string) => void;
   onTriggerEmergence: (plotId: string) => void;
+  onCollectCreature: (plotId: string) => void;
 }
 
 function getPlotStatusHeadline(plot: RanchPlot): string {
@@ -71,15 +85,21 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   ranchName,
   selectedPlot,
   plots,
+  ranchResourceBalance,
+  codexEntry,
+  collectionNotice,
   audioEnabled,
   justReset,
   onToggleAudio,
   onDeselectPlot,
   onResetSave,
+  onOpenCodex,
+  onDismissNotice,
   onPreparePlot,
   onPlantCrop,
   onAdvanceGrowth,
   onTriggerEmergence,
+  onCollectCreature,
 }) => {
   const preparedCount = plots.filter((p) => p.status === 'prepared').length;
   const cropCount = plots.filter((p) => p.crop !== null).length;
@@ -97,78 +117,154 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     selectedPlot.status === 'growing' &&
     selectedPlot.crop !== null &&
     selectedPlot.crop.stage === 3;
-  const isEmergedCreature =
-    selectedPlot !== null && selectedPlot.status === 'emerged' && selectedPlot.creature !== null;
+  const canCollect =
+    selectedPlot !== null &&
+    selectedPlot.status === 'emerged' &&
+    selectedPlot.creature !== null &&
+    selectedPlot.creature.collected === false;
 
   return (
     <>
       {/* Top Compact Header */}
       <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex justify-center px-3 pt-[max(10px,env(safe-area-inset-top))]">
-        <div className="pointer-events-auto w-full max-w-2xl flex items-center justify-between gap-3 rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-1.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#6EAD53] border-2 border-[#271D19]"
-              aria-hidden="true"
-            >
-              <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
-                <polygon
-                  points="12,3 21,10 12,17 3,10"
-                  fill="#7C4D36"
-                  stroke="#271D19"
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                />
-                <polygon
-                  points="3,10 12,17 12,21 3,14"
-                  fill="#B3784C"
-                  stroke="#271D19"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                />
-                <polygon
-                  points="21,10 12,17 12,21 21,14"
-                  fill="#8E5933"
-                  stroke="#271D19"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-            <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-[#271D19] truncate">
-              {ranchName}
-            </h1>
+        <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-1.5 flex flex-col gap-1">
+          {/* Row 1: Title & Utility Controls */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#6EAD53] border-2 border-[#271D19]"
+                aria-hidden="true"
+              >
+                <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+                  <polygon
+                    points="12,3 21,10 12,17 3,10"
+                    fill="#7C4D36"
+                    stroke="#271D19"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points="3,10 12,17 12,21 3,14"
+                    fill="#B3784C"
+                    stroke="#271D19"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points="21,10 12,17 12,21 21,14"
+                    fill="#8E5933"
+                    stroke="#271D19"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-[#271D19] truncate">
+                {ranchName}
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onToggleAudio}
+                aria-label={audioEnabled ? 'Mute tap sound' : 'Enable tap sound'}
+                title={audioEnabled ? 'Mute tap sound' : 'Enable tap sound'}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border-2 border-transparent hover:border-[#271D19]/20 hover:bg-[#EFE7D6] active:scale-95 transition-transform text-[#271D19] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+              >
+                {audioEnabled ? (
+                  <Volume2 className="h-5 w-5" />
+                ) : (
+                  <VolumeX className="h-5 w-5 opacity-60" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onResetSave}
+                aria-label="Reset local ranch save"
+                title="Reset local ranch save"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border-2 border-transparent hover:border-[#271D19]/20 hover:bg-[#EFE7D6] active:scale-95 transition-transform text-[#271D19] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+              >
+                {justReset ? (
+                  <Check className="h-5 w-5 text-[#4B7E36]" />
+                ) : (
+                  <RotateCcw className="h-4.5 w-4.5" />
+                )}
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleAudio}
-              aria-label={audioEnabled ? 'Mute tap sound' : 'Enable tap sound'}
-              title={audioEnabled ? 'Mute tap sound' : 'Enable tap sound'}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border-2 border-transparent hover:border-[#271D19]/20 hover:bg-[#EFE7D6] active:scale-95 transition-transform text-[#271D19] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
-            >
-              {audioEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5 opacity-60" />}
-            </button>
+          {/* Row 2: Ranch Resource Balance & Codex Entry Point */}
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#271D19]/12">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#7CECD2] border-2 border-[#271D19]"
+                aria-hidden="true"
+              >
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none">
+                  <polygon
+                    points="8,1.5 14,8 8,14.5 2,8"
+                    fill="#FFD15C"
+                    stroke="#271D19"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <span className="text-xs font-bold text-[#5D4C42] truncate">
+                {RANCH_RESOURCE_NAME}:
+              </span>
+              <span className="text-sm font-extrabold text-[#271D19] tabular-nums">
+                {ranchResourceBalance}
+              </span>
+            </div>
 
             <button
               type="button"
-              onClick={onResetSave}
-              aria-label="Reset local ranch save"
-              title="Reset local ranch save"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border-2 border-transparent hover:border-[#271D19]/20 hover:bg-[#EFE7D6] active:scale-95 transition-transform text-[#271D19] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+              onClick={onOpenCodex}
+              aria-label="Open Creature Codex"
+              className="min-h-[44px] px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
             >
-              {justReset ? (
-                <Check className="h-5 w-5 text-[#4B7E36]" />
-              ) : (
-                <RotateCcw className="h-4.5 w-4.5" />
-              )}
+              <BookOpen className="h-4 w-4 shrink-0" />
+              <span>Codex</span>
+              <span aria-hidden="true">·</span>
+              <span>{codexEntry.unlocked ? '1/1' : '0/1'}</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Bottom Thumb-Zone Plot & Creature Inspector Dock */}
-      <footer className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex justify-center px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+      <footer className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex flex-col items-center gap-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+        {/* Non-blocking Collection & Reward Confirmation Banner */}
+        {collectionNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#D7EFE1] border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-2 flex items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#3B732B]" />
+              <p className="text-xs sm:text-sm font-extrabold text-[#271D19] truncate tabular-nums">
+                <span>Collected {collectionNotice.creatureName}</span>
+                <span aria-hidden="true"> · </span>
+                <span>
+                  +{collectionNotice.rewardAmount} {RANCH_RESOURCE_NAME}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              aria-label="Dismiss collection confirmation"
+              className="min-h-[44px] min-w-[44px] -my-2 -mr-1 inline-flex items-center justify-center rounded-xl text-[#271D19] hover:bg-[#C2E5D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         <div
           aria-live="polite"
           className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3.5 py-2.5 flex flex-col gap-2"
@@ -206,7 +302,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </button>
               </div>
 
-              {isEmergedCreature && selectedPlot.creature && (
+              {canCollect && selectedPlot.creature && (
                 <p className="text-xs font-medium text-[#43362F] leading-snug">
                   {selectedPlot.creature.description}
                 </p>
@@ -255,6 +351,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <span>Trigger Emergence</span>
                 </button>
               )}
+
+              {canCollect && (
+                <button
+                  type="button"
+                  onClick={() => onCollectCreature(selectedPlot.id)}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#6EAD53] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#FAF6EE] hover:bg-[#5F9D45] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                >
+                  <CheckCircle2 className="h-4.5 w-4.5 shrink-0" />
+                  <span>Collect Creature</span>
+                </button>
+              )}
             </>
           ) : (
             <div className="w-full flex items-center justify-between gap-3 min-h-[44px]">
@@ -272,8 +379,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <span>{emergedCount} Emerged</span>
                 </p>
               </div>
-              <span className="text-xs font-semibold text-[#5D4C42] whitespace-nowrap shrink-0">
-                Offline Save
+              <span className="text-xs font-semibold text-[#5D4C42] whitespace-nowrap shrink-0 tabular-nums">
+                {codexEntry.timesCollected} Collected
               </span>
             </div>
           )}
