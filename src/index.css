@@ -117,6 +117,77 @@
   animation: sprout-sway 3.6s ease-in-out infinite;
 }
 
+@keyframes sprout-fade-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.75) translateY(-6px);
+  }
+}
+
+.sprout-revealing {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: sprout-fade-out 260ms ease-out forwards;
+}
+
+@keyframes creature-emerge {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.55);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+.creature-emerge {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: creature-emerge 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes creature-idle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.creature-idle {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: creature-idle 3.2s ease-in-out infinite;
+}
+
+@keyframes emergence-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+.emergence-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: emergence-ring 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .plot-group {
     transition: none;
@@ -128,7 +199,11 @@
   .selection-brackets,
   .lantern-halo,
   .meadow-mote,
-  .sprout-sway {
+  .sprout-sway,
+  .sprout-revealing,
+  .creature-emerge,
+  .creature-idle,
+  .emergence-ring {
     animation: none;
   }
 }

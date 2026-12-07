@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RanchScene } from './components/RanchScene';
 import { HudOverlay } from './components/HudOverlay';
 import {
+  createDefaultEmergedCreature,
   loadGameSave,
   persistGameSave,
   resetGameSave,
@@ -9,23 +10,31 @@ import {
 } from './state/saveStore';
 import {
   playAdvanceGrowthSound,
+  playCreatureEmergenceSound,
   playPlantCropSound,
   playPlotDeselectSound,
   playPlotSelectSound,
   playPrepareSoilSound,
 } from './audio/tapFeedback';
-import type { ChimeraRanchSaveV2, CropGrowthStage } from './types/ranch';
+import type { ChimeraRanchSaveV3, CropGrowthStage } from './types/ranch';
+
+const REVEAL_DURATION_MS = 620;
 
 export function App() {
-  const [saveState, setSaveState] = useState<ChimeraRanchSaveV2>(() => loadGameSave());
+  const [saveState, setSaveState] = useState<ChimeraRanchSaveV3>(() => loadGameSave());
   const [justReset, setJustReset] = useState(false);
+  const [revealingPlotIds, setRevealingPlotIds] = useState<Set<string>>(() => new Set());
   const resetTimerRef = useRef<number | null>(null);
+  const revealTimersRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
+    const revealTimers = revealTimersRef.current;
     return () => {
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);
       }
+      revealTimers.forEach((timerId) => window.clearTimeout(timerId));
+      revealTimers.clear();
     };
   }, []);
 
@@ -34,73 +43,77 @@ export function App() {
     [saveState.plots, saveState.selectedPlotId]
   );
 
-  const handleSelectPlot = useCallback((plotId: string) => {
-    setSaveState((prev) => {
-      const isTogglingOff = prev.selectedPlotId === plotId;
+  const handleSelectPlot = useCallback(
+    (plotId: string) => {
+      const isTogglingOff = saveState.selectedPlotId === plotId;
       const nextSelectedId = isTogglingOff ? null : plotId;
 
       if (isTogglingOff) {
-        playPlotDeselectSound(prev.audioEnabled);
+        playPlotDeselectSound(saveState.audioEnabled);
       } else {
-        playPlotSelectSound(prev.audioEnabled);
+        playPlotSelectSound(saveState.audioEnabled);
       }
 
-      return persistGameSave({
-        ...prev,
+      const nextSave = persistGameSave({
+        ...saveState,
         selectedPlotId: nextSelectedId,
       });
-    });
-  }, []);
+      setSaveState(nextSave);
+    },
+    [saveState]
+  );
 
   const handleClearSelection = useCallback(() => {
-    setSaveState((prev) => {
-      if (prev.selectedPlotId === null) {
-        return prev;
-      }
-      playPlotDeselectSound(prev.audioEnabled);
-      return persistGameSave({
-        ...prev,
-        selectedPlotId: null,
-      });
+    if (saveState.selectedPlotId === null) {
+      return;
+    }
+    playPlotDeselectSound(saveState.audioEnabled);
+    const nextSave = persistGameSave({
+      ...saveState,
+      selectedPlotId: null,
     });
-  }, []);
+    setSaveState(nextSave);
+  }, [saveState]);
 
-  const handlePreparePlot = useCallback((plotId: string) => {
-    setSaveState((prev) => {
-      const target = prev.plots.find((plot) => plot.id === plotId);
+  const handlePreparePlot = useCallback(
+    (plotId: string) => {
+      const target = saveState.plots.find((plot) => plot.id === plotId);
       if (!target || target.status !== 'empty') {
-        return prev;
+        return;
       }
 
-      playPrepareSoilSound(prev.audioEnabled);
+      playPrepareSoilSound(saveState.audioEnabled);
 
-      return persistGameSave({
-        ...prev,
-        plots: prev.plots.map((plot) =>
+      const nextSave = persistGameSave({
+        ...saveState,
+        plots: saveState.plots.map((plot) =>
           plot.id === plotId
             ? {
                 ...plot,
                 status: 'prepared',
                 crop: null,
+                creature: null,
               }
             : plot
         ),
       });
-    });
-  }, []);
+      setSaveState(nextSave);
+    },
+    [saveState]
+  );
 
-  const handlePlantCrop = useCallback((plotId: string) => {
-    setSaveState((prev) => {
-      const target = prev.plots.find((plot) => plot.id === plotId);
+  const handlePlantCrop = useCallback(
+    (plotId: string) => {
+      const target = saveState.plots.find((plot) => plot.id === plotId);
       if (!target || target.status !== 'prepared') {
-        return prev;
+        return;
       }
 
-      playPlantCropSound(prev.audioEnabled);
+      playPlantCropSound(saveState.audioEnabled);
 
-      return persistGameSave({
-        ...prev,
-        plots: prev.plots.map((plot) =>
+      const nextSave = persistGameSave({
+        ...saveState,
+        plots: saveState.plots.map((plot) =>
           plot.id === plotId
             ? {
                 ...plot,
@@ -110,31 +123,34 @@ export function App() {
                   name: STARTER_CROP_NAME,
                   stage: 1,
                 },
+                creature: null,
               }
             : plot
         ),
       });
-    });
-  }, []);
+      setSaveState(nextSave);
+    },
+    [saveState]
+  );
 
-  const handleAdvanceGrowth = useCallback((plotId: string) => {
-    setSaveState((prev) => {
-      const target = prev.plots.find((plot) => plot.id === plotId);
+  const handleAdvanceGrowth = useCallback(
+    (plotId: string) => {
+      const target = saveState.plots.find((plot) => plot.id === plotId);
       if (
         !target ||
         !target.crop ||
         (target.status !== 'planted' && target.status !== 'growing') ||
         target.crop.stage >= 3
       ) {
-        return prev;
+        return;
       }
 
       const nextStage: CropGrowthStage = target.crop.stage === 1 ? 2 : 3;
-      playAdvanceGrowthSound(prev.audioEnabled, nextStage === 3 ? 3 : 2);
+      playAdvanceGrowthSound(saveState.audioEnabled, nextStage === 3 ? 3 : 2);
 
-      return persistGameSave({
-        ...prev,
-        plots: prev.plots.map((plot) =>
+      const nextSave = persistGameSave({
+        ...saveState,
+        plots: saveState.plots.map((plot) =>
           plot.id === plotId && plot.crop
             ? {
                 ...plot,
@@ -147,23 +163,82 @@ export function App() {
             : plot
         ),
       });
-    });
-  }, []);
+      setSaveState(nextSave);
+    },
+    [saveState]
+  );
+
+  const handleTriggerEmergence = useCallback(
+    (plotId: string) => {
+      const target = saveState.plots.find((plot) => plot.id === plotId);
+      if (
+        !target ||
+        target.status !== 'growing' ||
+        !target.crop ||
+        target.crop.stage !== 3
+      ) {
+        return;
+      }
+
+      playCreatureEmergenceSound(saveState.audioEnabled);
+
+      const nextSave = persistGameSave({
+        ...saveState,
+        plots: saveState.plots.map((plot) =>
+          plot.id === plotId
+            ? {
+                ...plot,
+                status: 'emerged',
+                crop: null,
+                creature: createDefaultEmergedCreature(),
+              }
+            : plot
+        ),
+      });
+      setSaveState(nextSave);
+
+      setRevealingPlotIds((prev) => {
+        const next = new Set(prev);
+        next.add(plotId);
+        return next;
+      });
+
+      const existingTimer = revealTimersRef.current.get(plotId);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+      }
+
+      const timerId = window.setTimeout(() => {
+        setRevealingPlotIds((prev) => {
+          const next = new Set(prev);
+          next.delete(plotId);
+          return next;
+        });
+        revealTimersRef.current.delete(plotId);
+      }, REVEAL_DURATION_MS);
+
+      revealTimersRef.current.set(plotId, timerId);
+    },
+    [saveState]
+  );
 
   const handleToggleAudio = useCallback(() => {
-    setSaveState((prev) => {
-      const nextAudioEnabled = !prev.audioEnabled;
-      if (nextAudioEnabled) {
-        playPlotSelectSound(true);
-      }
-      return persistGameSave({
-        ...prev,
-        audioEnabled: nextAudioEnabled,
-      });
+    const nextAudioEnabled = !saveState.audioEnabled;
+    if (nextAudioEnabled) {
+      playPlotSelectSound(true);
+    }
+    const nextSave = persistGameSave({
+      ...saveState,
+      audioEnabled: nextAudioEnabled,
     });
-  }, []);
+    setSaveState(nextSave);
+  }, [saveState]);
 
   const handleResetSave = useCallback(() => {
+    revealTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    revealTimersRef.current.clear();
+    setRevealingPlotIds(new Set());
+
     const fresh = resetGameSave();
     setSaveState(fresh);
     playPlotDeselectSound(fresh.audioEnabled);
@@ -182,6 +257,7 @@ export function App() {
       <RanchScene
         plots={saveState.plots}
         selectedPlotId={saveState.selectedPlotId}
+        revealingPlotIds={revealingPlotIds}
         onSelectPlot={handleSelectPlot}
         onClearSelection={handleClearSelection}
       />
@@ -198,6 +274,7 @@ export function App() {
         onPreparePlot={handlePreparePlot}
         onPlantCrop={handlePlantCrop}
         onAdvanceGrowth={handleAdvanceGrowth}
+        onTriggerEmergence={handleTriggerEmergence}
       />
     </main>
   );

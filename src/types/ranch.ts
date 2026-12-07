@@ -1,4 +1,4 @@
-export type PlotStatus = 'empty' | 'prepared' | 'planted' | 'growing';
+export type PlotStatus = 'empty' | 'prepared' | 'planted' | 'growing' | 'emerged';
 
 export type CropId = 'convergence_sprout';
 
@@ -10,6 +10,15 @@ export interface PlantedCrop {
   stage: CropGrowthStage;
 }
 
+export type CreatureId = 'unidentified_convergence_creature';
+
+export interface EmergedCreature {
+  creatureId: CreatureId;
+  name: string;
+  description: string;
+  collected: false;
+}
+
 export interface RanchPlot {
   id: string;
   code: string;
@@ -18,10 +27,11 @@ export interface RanchPlot {
   row: number;
   status: PlotStatus;
   crop: PlantedCrop | null;
+  creature: EmergedCreature | null;
 }
 
-export interface ChimeraRanchSaveV2 {
-  schemaVersion: 2;
+export interface ChimeraRanchSaveV3 {
+  schemaVersion: 3;
   ranchName: string;
   selectedPlotId: string | null;
   plots: RanchPlot[];
@@ -29,4 +39,4 @@ export interface ChimeraRanchSaveV2 {
   updatedAt: string;
 }
 
-export type ChimeraRanchSave = ChimeraRanchSaveV2;
+export type ChimeraRanchSave = ChimeraRanchSaveV3;

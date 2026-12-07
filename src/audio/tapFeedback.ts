@@ -167,3 +167,36 @@ export function playAdvanceGrowthSound(enabled: boolean, stage: 2 | 3): void {
   }
 }
 
+export function playCreatureEmergenceSound(enabled: boolean): void {
+  if (!enabled) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [440, 554.37, 659.25, 880];
+
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(idx === notes.length - 1 ? 0.11 : 0.08, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(start);
+      osc.stop(start + 0.29);
+    });
+  } catch {
+    // Safe fallback
+  }
+}
+
+

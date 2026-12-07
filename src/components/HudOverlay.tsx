@@ -1,5 +1,15 @@
 import React from 'react';
-import { Volume2, VolumeX, RotateCcw, Check, Shovel, Sprout, Sun, X } from 'lucide-react';
+import {
+  Volume2,
+  VolumeX,
+  RotateCcw,
+  Check,
+  Shovel,
+  Sprout,
+  Sun,
+  Sunrise,
+  X,
+} from 'lucide-react';
 import type { RanchPlot } from '../types/ranch';
 
 interface HudOverlayProps {
@@ -14,9 +24,13 @@ interface HudOverlayProps {
   onPreparePlot: (plotId: string) => void;
   onPlantCrop: (plotId: string) => void;
   onAdvanceGrowth: (plotId: string) => void;
+  onTriggerEmergence: (plotId: string) => void;
 }
 
 function getPlotStatusHeadline(plot: RanchPlot): string {
+  if (plot.status === 'emerged' && plot.creature) {
+    return plot.creature.name;
+  }
   if (plot.crop) {
     return `${plot.label} · ${plot.crop.name}`;
   }
@@ -30,6 +44,9 @@ function getPlotStatusDetail(plot: RanchPlot): string {
   if (plot.status === 'prepared') {
     return 'Prepared · Ready for planting';
   }
+  if (plot.status === 'emerged' && plot.creature) {
+    return `${plot.label} · Newly emerged · Not yet collected`;
+  }
   if (plot.crop) {
     if (plot.crop.stage === 1) {
       return 'Planted · Stage 1 of 3 · Seedling';
@@ -37,12 +54,13 @@ function getPlotStatusDetail(plot: RanchPlot): string {
     if (plot.crop.stage === 2) {
       return 'Growing · Stage 2 of 3 · Developing sprout';
     }
-    return 'Growing · Stage 3 of 3 · Mature and ready';
+    return 'Growing · Stage 3 of 3 · Mature star-blossom';
   }
   return plot.status;
 }
 
 function getBadgeBg(plot: RanchPlot): string {
+  if (plot.status === 'emerged') return 'bg-[#9CE4C4]';
   if (plot.crop?.stage === 3) return 'bg-[#7CECD2]';
   if (plot.crop) return 'bg-[#95E87E]';
   if (plot.status === 'prepared') return 'bg-[#FFD15C]';
@@ -61,9 +79,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onPreparePlot,
   onPlantCrop,
   onAdvanceGrowth,
+  onTriggerEmergence,
 }) => {
   const preparedCount = plots.filter((p) => p.status === 'prepared').length;
-  const plantedCount = plots.filter((p) => p.crop !== null).length;
+  const cropCount = plots.filter((p) => p.crop !== null).length;
+  const emergedCount = plots.filter((p) => p.status === 'emerged').length;
 
   const canPrepare = selectedPlot?.status === 'empty';
   const canPlant = selectedPlot?.status === 'prepared';
@@ -72,6 +92,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     (selectedPlot.status === 'planted' || selectedPlot.status === 'growing') &&
     selectedPlot.crop !== null &&
     selectedPlot.crop.stage < 3;
+  const canTriggerEmergence =
+    selectedPlot !== null &&
+    selectedPlot.status === 'growing' &&
+    selectedPlot.crop !== null &&
+    selectedPlot.crop.stage === 3;
+  const isEmergedCreature =
+    selectedPlot !== null && selectedPlot.status === 'emerged' && selectedPlot.creature !== null;
 
   return (
     <>
@@ -140,11 +167,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       </header>
 
-      {/* Bottom Thumb-Zone Plot Inspector Dock */}
+      {/* Bottom Thumb-Zone Plot & Creature Inspector Dock */}
       <footer className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex justify-center px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         <div
           aria-live="polite"
-          className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3.5 py-2.5 flex flex-col gap-2.5"
+          className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3.5 py-2.5 flex flex-col gap-2"
         >
           {selectedPlot ? (
             <>
@@ -179,6 +206,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </button>
               </div>
 
+              {isEmergedCreature && selectedPlot.creature && (
+                <p className="text-xs font-medium text-[#43362F] leading-snug">
+                  {selectedPlot.creature.description}
+                </p>
+              )}
+
               {canPrepare && (
                 <button
                   type="button"
@@ -211,6 +244,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <span>Advance Growth</span>
                 </button>
               )}
+
+              {canTriggerEmergence && (
+                <button
+                  type="button"
+                  onClick={() => onTriggerEmergence(selectedPlot.id)}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#FFD15C] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#F7C548] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                >
+                  <Sunrise className="h-4.5 w-4.5 shrink-0" />
+                  <span>Trigger Emergence</span>
+                </button>
+              )}
             </>
           ) : (
             <div className="w-full flex items-center justify-between gap-3 min-h-[44px]">
@@ -223,7 +267,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <span aria-hidden="true"> · </span>
                   <span>{preparedCount} Prepared</span>
                   <span aria-hidden="true"> · </span>
-                  <span>{plantedCount} Planted</span>
+                  <span>{cropCount} Crops</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>{emergedCount} Emerged</span>
                 </p>
               </div>
               <span className="text-xs font-semibold text-[#5D4C42] whitespace-nowrap shrink-0">

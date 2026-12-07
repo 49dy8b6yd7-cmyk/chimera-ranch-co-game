@@ -1,15 +1,28 @@
 import type {
-  ChimeraRanchSaveV2,
+  ChimeraRanchSaveV3,
   CropGrowthStage,
+  EmergedCreature,
   PlantedCrop,
   PlotStatus,
   RanchPlot,
 } from '../types/ranch';
 
-const SAVE_STORAGE_KEY_V2 = 'chimera_ranch_save_v2';
+/**
+ * Local Save Schema History & Migration Strategy:
+ * - v1 ('chimera_ranch_save_v1'): Milestone 1 plots (id, code, label, col, row), selectedPlotId, audioEnabled.
+ * - v2 ('chimera_ranch_save_v2'): Milestone 2 adds plot.status ('empty' | 'prepared' | 'planted' | 'growing') and plot.crop.
+ * - v3 ('chimera_ranch_save_v3'): Milestone 3 adds 'emerged' status and plot.creature (EmergedCreature | null).
+ *
+ * Loading checks v3 -> v2 -> v1 in order and upgrades older schemas in place without wiping player state.
+ */
+const SAVE_STORAGE_KEY_V3 = 'chimera_ranch_save_v3';
+const LEGACY_SAVE_STORAGE_KEY_V2 = 'chimera_ranch_save_v2';
 const LEGACY_SAVE_STORAGE_KEY_V1 = 'chimera_ranch_save_v1';
 
 export const STARTER_CROP_NAME = 'Convergence Sprout';
+export const FIRST_CREATURE_TEMP_NAME = 'Unidentified Convergence Creature';
+export const FIRST_CREATURE_DESCRIPTION =
+  'A gentle, sprout-crowned ranch creature that emerged from a mature Convergence Sprout.';
 
 const INITIAL_PLOT_TEMPLATES: Array<Pick<RanchPlot, 'id' | 'code' | 'label' | 'col' | 'row'>> = [
   { id: 'plot-01', code: '01', label: 'Plot 01', col: 0, row: 0 },
@@ -25,12 +38,22 @@ function createEmptyPlot(
     ...template,
     status: 'empty',
     crop: null,
+    creature: null,
   };
 }
 
-export function createDefaultSave(): ChimeraRanchSaveV2 {
+export function createDefaultEmergedCreature(): EmergedCreature {
   return {
-    schemaVersion: 2,
+    creatureId: 'unidentified_convergence_creature',
+    name: FIRST_CREATURE_TEMP_NAME,
+    description: FIRST_CREATURE_DESCRIPTION,
+    collected: false,
+  };
+}
+
+export function createDefaultSave(): ChimeraRanchSaveV3 {
+  return {
+    schemaVersion: 3,
     ranchName: 'CHIMERA RANCH CO.',
     selectedPlotId: null,
     plots: INITIAL_PLOT_TEMPLATES.map(createEmptyPlot),
@@ -60,16 +83,53 @@ function normalizeCrop(rawCrop: unknown, status: PlotStatus): PlantedCrop | null
   const stage = normalizeGrowthStage(candidate.stage);
   return {
     cropId: 'convergence_sprout',
-    name: typeof candidate.name === 'string' && candidate.name.trim() ? candidate.name : STARTER_CROP_NAME,
+    name:
+      typeof candidate.name === 'string' && candidate.name.trim()
+        ? candidate.name
+        : STARTER_CROP_NAME,
     stage: status === 'planted' ? 1 : stage < 2 ? 2 : stage,
   };
 }
 
-function normalizePlotStatus(rawStatus: unknown, hasCrop: boolean): PlotStatus {
-  if (rawStatus === 'empty' || rawStatus === 'prepared' || rawStatus === 'planted' || rawStatus === 'growing') {
+function normalizeCreature(rawCreature: unknown, status: PlotStatus): EmergedCreature | null {
+  if (status !== 'emerged') {
+    return null;
+  }
+  if (!rawCreature || typeof rawCreature !== 'object') {
+    return createDefaultEmergedCreature();
+  }
+  const candidate = rawCreature as Partial<EmergedCreature>;
+  return {
+    creatureId: 'unidentified_convergence_creature',
+    name:
+      typeof candidate.name === 'string' && candidate.name.trim()
+        ? candidate.name
+        : FIRST_CREATURE_TEMP_NAME,
+    description:
+      typeof candidate.description === 'string' && candidate.description.trim()
+        ? candidate.description
+        : FIRST_CREATURE_DESCRIPTION,
+    collected: false,
+  };
+}
+
+function normalizePlotStatus(
+  rawStatus: unknown,
+  hasCrop: boolean,
+  hasCreature: boolean
+): PlotStatus {
+  if (
+    rawStatus === 'empty' ||
+    rawStatus === 'prepared' ||
+    rawStatus === 'planted' ||
+    rawStatus === 'growing' ||
+    rawStatus === 'emerged'
+  ) {
     return rawStatus;
   }
-  return hasCrop ? 'planted' : 'empty';
+  if (hasCreature) return 'emerged';
+  if (hasCrop) return 'planted';
+  return 'empty';
 }
 
 function normalizePlots(rawPlots: unknown): RanchPlot[] {
@@ -89,39 +149,57 @@ function normalizePlots(rawPlots: unknown): RanchPlot[] {
     }
 
     const hasCropObject = Boolean(saved.crop && typeof saved.crop === 'object');
-    const status = normalizePlotStatus(saved.status, hasCropObject);
-    const crop = normalizeCrop(saved.crop, status);
+    const hasCreatureObject = Boolean(saved.creature && typeof saved.creature === 'object');
+    const status = normalizePlotStatus(saved.status, hasCropObject, hasCreatureObject);
 
+    if (status === 'emerged') {
+      return {
+        ...template,
+        status: 'emerged',
+        crop: null,
+        creature: normalizeCreature(saved.creature, 'emerged'),
+      };
+    }
+
+    const crop = normalizeCrop(saved.crop, status);
     return {
       ...template,
-      status: crop ? (crop.stage === 1 ? 'planted' : 'growing') : status === 'prepared' ? 'prepared' : 'empty',
+      status: crop
+        ? crop.stage === 1
+          ? 'planted'
+          : 'growing'
+        : status === 'prepared'
+        ? 'prepared'
+        : 'empty',
       crop,
+      creature: null,
     };
   });
 }
 
-function migrateLegacyV1(rawV1: Record<string, unknown>): ChimeraRanchSaveV2 {
-  const plots = normalizePlots(rawV1.plots);
+function buildMigratedV3(raw: Record<string, unknown>): ChimeraRanchSaveV3 {
+  const plots = normalizePlots(raw.plots);
   const validIds = new Set(plots.map((p) => p.id));
   const selectedPlotId =
-    typeof rawV1.selectedPlotId === 'string' && validIds.has(rawV1.selectedPlotId)
-      ? rawV1.selectedPlotId
+    typeof raw.selectedPlotId === 'string' && validIds.has(raw.selectedPlotId)
+      ? raw.selectedPlotId
       : null;
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     ranchName:
-      typeof rawV1.ranchName === 'string' && rawV1.ranchName.trim()
-        ? rawV1.ranchName
+      typeof raw.ranchName === 'string' && raw.ranchName.trim()
+        ? raw.ranchName
         : 'CHIMERA RANCH CO.',
     selectedPlotId,
     plots,
-    audioEnabled: typeof rawV1.audioEnabled === 'boolean' ? rawV1.audioEnabled : true,
-    updatedAt: new Date().toISOString(),
+    audioEnabled: typeof raw.audioEnabled === 'boolean' ? raw.audioEnabled : true,
+    updatedAt:
+      typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
   };
 }
 
-function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV2 | null {
+export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV3 | null {
   try {
     const parsed: unknown = JSON.parse(rawJson);
     if (!parsed || typeof parsed !== 'object') {
@@ -129,32 +207,12 @@ function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV2 | null {
     }
 
     const candidate = parsed as Record<string, unknown>;
-    if (candidate.schemaVersion === 2) {
-      const plots = normalizePlots(candidate.plots);
-      const validIds = new Set(plots.map((p) => p.id));
-      const selectedPlotId =
-        typeof candidate.selectedPlotId === 'string' && validIds.has(candidate.selectedPlotId)
-          ? candidate.selectedPlotId
-          : null;
-
-      return {
-        schemaVersion: 2,
-        ranchName:
-          typeof candidate.ranchName === 'string' && candidate.ranchName.trim()
-            ? candidate.ranchName
-            : 'CHIMERA RANCH CO.',
-        selectedPlotId,
-        plots,
-        audioEnabled: typeof candidate.audioEnabled === 'boolean' ? candidate.audioEnabled : true,
-        updatedAt:
-          typeof candidate.updatedAt === 'string'
-            ? candidate.updatedAt
-            : new Date().toISOString(),
-      };
-    }
-
-    if (candidate.schemaVersion === 1) {
-      return migrateLegacyV1(candidate);
+    if (
+      candidate.schemaVersion === 3 ||
+      candidate.schemaVersion === 2 ||
+      candidate.schemaVersion === 1
+    ) {
+      return buildMigratedV3(candidate);
     }
 
     return null;
@@ -163,13 +221,21 @@ function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV2 | null {
   }
 }
 
-export function loadGameSave(): ChimeraRanchSaveV2 {
+export function loadGameSave(): ChimeraRanchSaveV3 {
   try {
-    const rawV2 = window.localStorage.getItem(SAVE_STORAGE_KEY_V2);
+    const rawV3 = window.localStorage.getItem(SAVE_STORAGE_KEY_V3);
+    if (rawV3) {
+      const loadedV3 = parseAndMigrateSave(rawV3);
+      if (loadedV3) {
+        return loadedV3;
+      }
+    }
+
+    const rawV2 = window.localStorage.getItem(LEGACY_SAVE_STORAGE_KEY_V2);
     if (rawV2) {
-      const migrated = parseAndMigrateSave(rawV2);
-      if (migrated) {
-        return migrated;
+      const migratedFromV2 = parseAndMigrateSave(rawV2);
+      if (migratedFromV2) {
+        return persistGameSave(migratedFromV2);
       }
     }
 
@@ -188,15 +254,15 @@ export function loadGameSave(): ChimeraRanchSaveV2 {
   }
 }
 
-export function persistGameSave(save: ChimeraRanchSaveV2): ChimeraRanchSaveV2 {
-  const nextSave: ChimeraRanchSaveV2 = {
+export function persistGameSave(save: ChimeraRanchSaveV3): ChimeraRanchSaveV3 {
+  const nextSave: ChimeraRanchSaveV3 = {
     ...save,
-    schemaVersion: 2,
+    schemaVersion: 3,
     updatedAt: new Date().toISOString(),
   };
 
   try {
-    window.localStorage.setItem(SAVE_STORAGE_KEY_V2, JSON.stringify(nextSave));
+    window.localStorage.setItem(SAVE_STORAGE_KEY_V3, JSON.stringify(nextSave));
   } catch {
     // Graceful no-op if storage is restricted
   }
@@ -204,7 +270,7 @@ export function persistGameSave(save: ChimeraRanchSaveV2): ChimeraRanchSaveV2 {
   return nextSave;
 }
 
-export function resetGameSave(): ChimeraRanchSaveV2 {
+export function resetGameSave(): ChimeraRanchSaveV3 {
   const fresh = createDefaultSave();
   return persistGameSave(fresh);
 }

@@ -1,10 +1,12 @@
 import React from 'react';
 import type { RanchPlot } from '../types/ranch';
 import { ConvergenceSprout } from './ConvergenceSprout';
+import { ConvergenceCreature } from './ConvergenceCreature';
 
 interface RanchSceneProps {
   plots: RanchPlot[];
   selectedPlotId: string | null;
+  revealingPlotIds: ReadonlySet<string>;
   onSelectPlot: (plotId: string) => void;
   onClearSelection: () => void;
 }
@@ -38,13 +40,16 @@ function getPlotAccessibleSummary(plot: RanchPlot): string {
   if (plot.status === 'prepared') {
     return 'prepared soil ready to plant';
   }
+  if (plot.status === 'emerged' && plot.creature) {
+    return `${plot.creature.name}, newly emerged, not yet collected`;
+  }
   if (plot.crop) {
     const stageLabel =
       plot.crop.stage === 1
         ? 'newly planted seedling, stage 1 of 3'
         : plot.crop.stage === 2
         ? 'developing sprout, stage 2 of 3'
-        : 'mature crop, stage 3 of 3';
+        : 'mature crop ready for emergence, stage 3 of 3';
     return `${plot.crop.name}, ${stageLabel}`;
   }
   return plot.status;
@@ -53,6 +58,7 @@ function getPlotAccessibleSummary(plot: RanchPlot): string {
 export const RanchScene: React.FC<RanchSceneProps> = ({
   plots,
   selectedPlotId,
+  revealingPlotIds,
   onSelectPlot,
   onClearSelection,
 }) => {
@@ -180,7 +186,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
 
         {/* Isometric Ranch Plateau Base (Earth Cross-Section Strata) */}
         <g pointerEvents="none">
-          {/* Left Earth Wall */}
           <polygon
             points="80,295 340,425 340,473 80,343"
             fill="#694635"
@@ -188,7 +193,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             strokeWidth="3"
             strokeLinejoin="round"
           />
-          {/* Left Deeper Rock Strata */}
           <polygon
             points="80,322 340,452 340,473 80,343"
             fill="#4D3226"
@@ -197,7 +201,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             strokeLinejoin="round"
           />
 
-          {/* Right Earth Wall */}
           <polygon
             points="340,425 600,295 600,343 340,473"
             fill="#55372A"
@@ -205,7 +208,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             strokeWidth="3"
             strokeLinejoin="round"
           />
-          {/* Right Deeper Rock Strata */}
           <polygon
             points="340,452 600,322 600,343 340,473"
             fill="#3C261D"
@@ -214,12 +216,10 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             strokeLinejoin="round"
           />
 
-          {/* Embedded cliff pebbles */}
           <ellipse cx="170" cy="364" rx="8" ry="4.5" fill="#8C7B6E" stroke="#271D19" strokeWidth="2" />
           <ellipse cx="268" cy="414" rx="10" ry="5" fill="#7D6C60" stroke="#271D19" strokeWidth="2" />
           <ellipse cx="445" cy="400" rx="9" ry="4.5" fill="#736358" stroke="#271D19" strokeWidth="2" />
 
-          {/* Grassy Plateau Top Surface */}
           <polygon
             points="340,165 600,295 340,425 80,295"
             fill="url(#turfTop)"
@@ -228,14 +228,12 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             strokeLinejoin="round"
           />
 
-          {/* Soft Meadow Grass Shading Bands */}
           <polygon
             points="340,180 572,296 340,412 108,296"
             fill="#76B759"
             opacity="0.45"
           />
 
-          {/* Grassy Overhang Lip along front edges */}
           <path
             d="M 80 295 L 122 316 Q 134 328 148 329 L 195 352 Q 210 365 226 368 L 285 397 Q 302 411 316 413 L 340 425 L 340 434 L 80 304 Z"
             fill="#57913F"
@@ -340,6 +338,8 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             const isSelected = plot.id === selectedPlotId;
             const isWorkedSoil = plot.status !== 'empty';
             const isMatureCrop = plot.crop?.stage === 3;
+            const isEmerged = plot.status === 'emerged' && plot.creature !== null;
+            const isRevealing = revealingPlotIds.has(plot.id);
 
             return (
               <g key={plot.id}>
@@ -412,7 +412,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                     strokeLinejoin="round"
                   />
 
-                  {/* Soil Bed Surface (Empty untouched vs. Prepared/Worked rich loam) */}
+                  {/* Soil Bed Surface */}
                   <polygon
                     points={diamondPoints(cx, cy, INNER_HALF_W, INNER_HALF_H)}
                     fill={isWorkedSoil ? 'url(#soilBase)' : 'url(#emptySoilBase)'}
@@ -423,7 +423,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
 
                   {isWorkedSoil ? (
                     <>
-                      {/* Prepared / Worked Soil Furrow Ridges */}
                       <g
                         stroke="#422416"
                         strokeWidth="3.4"
@@ -436,7 +435,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                         <line x1={cx + 2} y1={cy + 21} x2={cx + 42} y2={cy + 1} />
                       </g>
 
-                      {/* Worked Soil Highlights */}
                       <g
                         stroke="#945F44"
                         strokeWidth="1.7"
@@ -449,32 +447,28 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                         <line x1={cx - 6} y1={cy + 10} x2={cx + 32} y2={cy - 9} />
                       </g>
 
-                      {/* Supernatural Mineral Glints in Prepared Loam */}
                       <circle cx={cx - 20} cy={cy - 5} r="1.9" fill="#9E765F" pointerEvents="none" />
                       <circle cx={cx + 22} cy={cy + 5} r="2" fill="#7DE8CE" opacity="0.88" pointerEvents="none" />
                       <circle cx={cx - 4} cy={cy + 14} r="1.6" fill="#FFE082" opacity="0.72" pointerEvents="none" />
                     </>
                   ) : (
-                    <>
-                      {/* Empty Untouched Soil Details (dry pebbles + tiny wild sprigs) */}
-                      <g pointerEvents="none">
-                        <ellipse cx={cx - 20} cy={cy - 4} rx="4" ry="2.2" fill="#7D634C" opacity="0.65" />
-                        <ellipse cx={cx + 16} cy={cy + 6} rx="3.4" ry="1.9" fill="#BA9E82" opacity="0.75" />
-                        <ellipse cx={cx + 4} cy={cy - 11} rx="2.8" ry="1.5" fill="#7D634C" opacity="0.6" />
-                        <path
-                          d={`M ${cx - 8} ${cy + 5} L ${cx - 10} ${cy - 1} M ${cx - 8} ${cy + 5} L ${cx - 5} ${cy}`}
-                          stroke="#6B9E52"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                        />
-                        <path
-                          d={`M ${cx + 20} ${cy - 4} L ${cx + 18} ${cy - 9} M ${cx + 20} ${cy - 4} L ${cx + 23} ${cy - 8}`}
-                          stroke="#6B9E52"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                        />
-                      </g>
-                    </>
+                    <g pointerEvents="none">
+                      <ellipse cx={cx - 20} cy={cy - 4} rx="4" ry="2.2" fill="#7D634C" opacity="0.65" />
+                      <ellipse cx={cx + 16} cy={cy + 6} rx="3.4" ry="1.9" fill="#BA9E82" opacity="0.75" />
+                      <ellipse cx={cx + 4} cy={cy - 11} rx="2.8" ry="1.5" fill="#7D634C" opacity="0.6" />
+                      <path
+                        d={`M ${cx - 8} ${cy + 5} L ${cx - 10} ${cy - 1} M ${cx - 8} ${cy + 5} L ${cx - 5} ${cy}`}
+                        stroke="#6B9E52"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={`M ${cx + 20} ${cy - 4} L ${cx + 18} ${cy - 9} M ${cx + 20} ${cy - 4} L ${cx + 23} ${cy - 8}`}
+                        stroke="#6B9E52"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      />
+                    </g>
                   )}
 
                   {/* Warm Selection Sheen Overlay */}
@@ -487,9 +481,19 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                     />
                   )}
 
-                  {/* Planted Convergence Sprout Artwork (Stages 1, 2, 3) */}
-                  {plot.crop && (
+                  {/* Crop -> Creature Emergence Visual Transition */}
+                  {isRevealing && (
+                    <g className="sprout-revealing" pointerEvents="none">
+                      <ConvergenceSprout cx={cx} cy={cy - 2} stage={3} />
+                    </g>
+                  )}
+
+                  {!isEmerged && plot.crop && (
                     <ConvergenceSprout cx={cx} cy={cy - 2} stage={plot.crop.stage} />
+                  )}
+
+                  {isEmerged && (
+                    <ConvergenceCreature cx={cx} cy={cy - 2} isRevealing={isRevealing} />
                   )}
 
                   {/* Plot Number Marker Badge on Front Corner */}
@@ -503,7 +507,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                       fill={
                         isSelected
                           ? '#FFD15C'
-                          : isMatureCrop
+                          : isEmerged || isMatureCrop
                           ? '#7CECD2'
                           : isWorkedSoil
                           ? '#FAF6EE'
