@@ -49,6 +49,31 @@ export interface RanchPlot {
   creature: EmergedCreature | null;
 }
 
+export type NarrativeSpeakerId = 'marnie' | 'rhea';
+
+export type NarrativeStage =
+  | 'opening_guidance_pending'
+  | 'marnie_guidance_completed'
+  | 'first_creature_collected'
+  | 'rhea_contact_available'
+  | 'rhea_contact_completed'
+  | 'next_objective_active';
+
+export interface NarrativeProgress {
+  marnieGuidanceCompleted: boolean;
+  rheaContactCompleted: boolean;
+}
+
+export interface NarrativeStatus {
+  openingGuidancePending: boolean;
+  marnieGuidanceCompleted: boolean;
+  firstCreatureCollected: boolean;
+  rheaContactAvailable: boolean;
+  rheaContactCompleted: boolean;
+  nextObjectiveDisplayed: boolean;
+  stage: NarrativeStage;
+}
+
 export interface ChimeraRanchSaveV4 {
   schemaVersion: 4;
   ranchName: string;
@@ -57,6 +82,7 @@ export interface ChimeraRanchSaveV4 {
   ranchResourceBalance: number;
   collectedCreatures: CollectedCreatureRecord[];
   codex: Record<CreatureId, CodexCreatureEntry>;
+  narrative: NarrativeProgress;
   audioEnabled: boolean;
   updatedAt: string;
 }

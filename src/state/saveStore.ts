@@ -5,6 +5,9 @@ import type {
   CreatureId,
   CropGrowthStage,
   EmergedCreature,
+  NarrativeProgress,
+  NarrativeStage,
+  NarrativeStatus,
   PlantedCrop,
   PlotStatus,
   RanchPlot,
@@ -31,6 +34,10 @@ export const FIRST_CREATURE_DESCRIPTION =
 
 export const RANCH_RESOURCE_NAME = 'Ranch Resource';
 export const COLLECTION_REWARD_AMOUNT = 10;
+
+export const NEXT_OBJECTIVE_TITLE = 'Objective: Keep the Ranch Running';
+export const NEXT_OBJECTIVE_DESCRIPTION =
+  'Your first creature is recorded. Keep tending plots, collecting creatures, and building your ranch reserves.';
 
 const INITIAL_PLOT_TEMPLATES: Array<Pick<RanchPlot, 'id' | 'code' | 'label' | 'col' | 'row'>> = [
   { id: 'plot-01', code: '01', label: 'Plot 01', col: 0, row: 0 },
@@ -73,6 +80,13 @@ export function createDefaultCodex(): Record<CreatureId, CodexCreatureEntry> {
   };
 }
 
+export function createDefaultNarrative(): NarrativeProgress {
+  return {
+    marnieGuidanceCompleted: false,
+    rheaContactCompleted: false,
+  };
+}
+
 export function createDefaultSave(): ChimeraRanchSaveV4 {
   return {
     schemaVersion: 4,
@@ -82,6 +96,7 @@ export function createDefaultSave(): ChimeraRanchSaveV4 {
     ranchResourceBalance: 0,
     collectedCreatures: [],
     codex: createDefaultCodex(),
+    narrative: createDefaultNarrative(),
     audioEnabled: true,
     updatedAt: new Date().toISOString(),
   };
@@ -284,6 +299,21 @@ function normalizeCodex(
   };
 }
 
+function normalizeNarrative(rawNarrative: unknown): NarrativeProgress {
+  if (!rawNarrative || typeof rawNarrative !== 'object') {
+    return createDefaultNarrative();
+  }
+  const candidate = rawNarrative as Partial<NarrativeProgress>;
+  const rheaContactCompleted = candidate.rheaContactCompleted === true;
+  const marnieGuidanceCompleted =
+    candidate.marnieGuidanceCompleted === true || rheaContactCompleted;
+
+  return {
+    marnieGuidanceCompleted,
+    rheaContactCompleted,
+  };
+}
+
 function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
   const plots = normalizePlots(raw.plots);
   const validIds = new Set(plots.map((p) => p.id));
@@ -294,6 +324,7 @@ function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
 
   const collectedCreatures = normalizeCollectedRecords(raw.collectedCreatures);
   const codex = normalizeCodex(raw.codex, collectedCreatures);
+  const narrative = normalizeNarrative(raw.narrative);
 
   const rawBalance = raw.ranchResourceBalance;
   const fallbackEarnedBalance = collectedCreatures.reduce(
@@ -316,6 +347,7 @@ function buildMigratedV4(raw: Record<string, unknown>): ChimeraRanchSaveV4 {
     ranchResourceBalance,
     collectedCreatures,
     codex,
+    narrative,
     audioEnabled: typeof raw.audioEnabled === 'boolean' ? raw.audioEnabled : true,
     updatedAt:
       typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
@@ -477,4 +509,70 @@ export function collectCreatureFromSave(
     creatureName: creature.name,
     rewardAmount: COLLECTION_REWARD_AMOUNT,
   };
+}
+
+export function getNarrativeStatus(save: ChimeraRanchSaveV4): NarrativeStatus {
+  const firstCreatureCollected =
+    save.collectedCreatures.length > 0 ||
+    save.codex.unidentified_convergence_creature.timesCollected > 0;
+  const marnieGuidanceCompleted = save.narrative.marnieGuidanceCompleted;
+  const openingGuidancePending = !marnieGuidanceCompleted;
+  const rheaContactCompleted =
+    save.narrative.rheaContactCompleted && firstCreatureCollected;
+  const rheaContactAvailable =
+    marnieGuidanceCompleted && firstCreatureCollected && !rheaContactCompleted;
+  const nextObjectiveDisplayed = rheaContactCompleted;
+
+  let stage: NarrativeStage = 'opening_guidance_pending';
+  if (nextObjectiveDisplayed) {
+    stage = 'next_objective_active';
+  } else if (rheaContactAvailable) {
+    stage = 'rhea_contact_available';
+  } else if (firstCreatureCollected) {
+    stage = 'first_creature_collected';
+  } else if (marnieGuidanceCompleted) {
+    stage = 'marnie_guidance_completed';
+  }
+
+  return {
+    openingGuidancePending,
+    marnieGuidanceCompleted,
+    firstCreatureCollected,
+    rheaContactAvailable,
+    rheaContactCompleted,
+    nextObjectiveDisplayed,
+    stage,
+  };
+}
+
+export function completeMarnieGuidanceInSave(save: ChimeraRanchSaveV4): ChimeraRanchSaveV4 {
+  if (save.narrative.marnieGuidanceCompleted) {
+    return save;
+  }
+  return persistGameSave({
+    ...save,
+    narrative: {
+      ...save.narrative,
+      marnieGuidanceCompleted: true,
+    },
+  });
+}
+
+export function completeRheaContactInSave(
+  save: ChimeraRanchSaveV4
+): ChimeraRanchSaveV4 | null {
+  const status = getNarrativeStatus(save);
+  if (!status.firstCreatureCollected || !status.marnieGuidanceCompleted) {
+    return null;
+  }
+  if (status.rheaContactCompleted) {
+    return save;
+  }
+  return persistGameSave({
+    ...save,
+    narrative: {
+      marnieGuidanceCompleted: true,
+      rheaContactCompleted: true,
+    },
+  });
 }

@@ -10,10 +10,15 @@ import {
   Sun,
   Sunrise,
   BookOpen,
+  Compass,
   X,
 } from 'lucide-react';
-import type { CodexCreatureEntry, RanchPlot } from '../types/ranch';
-import { RANCH_RESOURCE_NAME } from '../state/saveStore';
+import type { CodexCreatureEntry, NarrativeStatus, RanchPlot } from '../types/ranch';
+import {
+  NEXT_OBJECTIVE_DESCRIPTION,
+  NEXT_OBJECTIVE_TITLE,
+  RANCH_RESOURCE_NAME,
+} from '../state/saveStore';
 
 export interface CollectionNotice {
   creatureName: string;
@@ -26,6 +31,8 @@ interface HudOverlayProps {
   plots: RanchPlot[];
   ranchResourceBalance: number;
   codexEntry: CodexCreatureEntry;
+  narrativeStatus: NarrativeStatus;
+  isDialogueActive: boolean;
   collectionNotice: CollectionNotice | null;
   audioEnabled: boolean;
   justReset: boolean;
@@ -33,6 +40,7 @@ interface HudOverlayProps {
   onDeselectPlot: () => void;
   onResetSave: () => void;
   onOpenCodex: () => void;
+  onOpenRheaContact: () => void;
   onDismissNotice: () => void;
   onPreparePlot: (plotId: string) => void;
   onPlantCrop: (plotId: string) => void;
@@ -87,6 +95,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   plots,
   ranchResourceBalance,
   codexEntry,
+  narrativeStatus,
+  isDialogueActive,
   collectionNotice,
   audioEnabled,
   justReset,
@@ -94,6 +104,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onDeselectPlot,
   onResetSave,
   onOpenCodex,
+  onOpenRheaContact,
   onDismissNotice,
   onPreparePlot,
   onPlantCrop,
@@ -232,10 +243,43 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <span>{codexEntry.unlocked ? '1/1' : '0/1'}</span>
             </button>
           </div>
+
+          {/* Row 3A: Gated Rhea Regulatory Contact Prompt (when available & dialogue closed) */}
+          {narrativeStatus.rheaContactAvailable && !isDialogueActive && (
+            <div className="pt-1.5 border-t border-[#271D19]/12">
+              <button
+                type="button"
+                onClick={onOpenRheaContact}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#7CECD2] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#69DFC4] active:translate-y-[1px] active:shadow-none transition-all inline-flex items-center justify-between gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+              >
+                <span className="truncate">Regulatory Contact: Rhea Callas</span>
+                <span className="underline shrink-0">Respond</span>
+              </button>
+            </div>
+          )}
+
+          {/* Row 3B: Persistent Next Objective Display (after Rhea's contact) */}
+          {narrativeStatus.nextObjectiveDisplayed && (
+            <div className="pt-1.5 border-t border-[#271D19]/12 flex items-start gap-2">
+              <Compass
+                className="h-4 w-4 shrink-0 text-[#4B7E36] mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#271D19] leading-tight">
+                  {NEXT_OBJECTIVE_TITLE}
+                </p>
+                <p className="text-[11px] font-medium text-[#5D4C42] leading-snug">
+                  {NEXT_OBJECTIVE_DESCRIPTION}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
       {/* Bottom Thumb-Zone Plot & Creature Inspector Dock */}
+      {!isDialogueActive && (
       <footer className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex flex-col items-center gap-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         {/* Non-blocking Collection & Reward Confirmation Banner */}
         {collectionNotice && (
@@ -386,6 +430,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
       </footer>
+      )}
     </>
   );
 };

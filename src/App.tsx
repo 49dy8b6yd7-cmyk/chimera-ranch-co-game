@@ -2,9 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RanchScene } from './components/RanchScene';
 import { HudOverlay, type CollectionNotice } from './components/HudOverlay';
 import { CodexModal } from './components/CodexModal';
+import { DialogueBox } from './components/DialogueBox';
+import { getDialogueSequence } from './data/narrativeDialogues';
 import {
   collectCreatureFromSave,
+  completeMarnieGuidanceInSave,
+  completeRheaContactInSave,
   createDefaultEmergedCreature,
+  getNarrativeStatus,
   loadGameSave,
   persistGameSave,
   resetGameSave,
@@ -14,15 +19,38 @@ import {
   playAdvanceGrowthSound,
   playCollectCreatureSound,
   playCreatureEmergenceSound,
+  playDialogueAdvanceSound,
   playPlantCropSound,
   playPlotDeselectSound,
   playPlotSelectSound,
   playPrepareSoilSound,
+  playRheaContactSound,
 } from './audio/tapFeedback';
-import type { ChimeraRanchSaveV4, CropGrowthStage } from './types/ranch';
+import type {
+  ChimeraRanchSaveV4,
+  CropGrowthStage,
+  NarrativeSpeakerId,
+} from './types/ranch';
 
 const REVEAL_DURATION_MS = 620;
 const NOTICE_DURATION_MS = 3200;
+const RHEA_CONTACT_DELAY_MS = 850;
+
+interface ActiveDialogueState {
+  speakerId: NarrativeSpeakerId;
+  lineIndex: number;
+}
+
+function getInitialDialogueState(save: ChimeraRanchSaveV4): ActiveDialogueState | null {
+  const status = getNarrativeStatus(save);
+  if (status.openingGuidancePending) {
+    return { speakerId: 'marnie', lineIndex: 0 };
+  }
+  if (status.rheaContactAvailable) {
+    return { speakerId: 'rhea', lineIndex: 0 };
+  }
+  return null;
+}
 
 export function App() {
   const [saveState, setSaveState] = useState<ChimeraRanchSaveV4>(() => loadGameSave());
@@ -30,10 +58,14 @@ export function App() {
   const [isCodexOpen, setIsCodexOpen] = useState(false);
   const [collectionNotice, setCollectionNotice] = useState<CollectionNotice | null>(null);
   const [revealingPlotIds, setRevealingPlotIds] = useState<Set<string>>(() => new Set());
+  const [activeDialogue, setActiveDialogue] = useState<ActiveDialogueState | null>(() =>
+    getInitialDialogueState(saveState)
+  );
 
   const latestSaveRef = useRef<ChimeraRanchSaveV4>(saveState);
   const resetTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const rheaTimerRef = useRef<number | null>(null);
   const revealTimersRef = useRef<Map<string, number>>(new Map());
 
   const commitSave = useCallback((nextSave: ChimeraRanchSaveV4) => {
@@ -50,10 +82,15 @@ export function App() {
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
       }
+      if (rheaTimerRef.current !== null) {
+        window.clearTimeout(rheaTimerRef.current);
+      }
       revealTimers.forEach((timerId) => window.clearTimeout(timerId));
       revealTimers.clear();
     };
   }, []);
+
+  const narrativeStatus = useMemo(() => getNarrativeStatus(saveState), [saveState]);
 
   const selectedPlot = useMemo(
     () => saveState.plots.find((plot) => plot.id === saveState.selectedPlotId) ?? null,
@@ -267,9 +304,79 @@ export function App() {
       noticeTimerRef.current = window.setTimeout(() => {
         setCollectionNotice(null);
       }, NOTICE_DURATION_MS);
+
+      const nextStatus = getNarrativeStatus(result.nextSave);
+      if (nextStatus.rheaContactAvailable) {
+        if (rheaTimerRef.current !== null) {
+          window.clearTimeout(rheaTimerRef.current);
+        }
+        rheaTimerRef.current = window.setTimeout(() => {
+          const latest = latestSaveRef.current;
+          if (getNarrativeStatus(latest).rheaContactAvailable) {
+            playRheaContactSound(latest.audioEnabled);
+            setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
+          }
+        }, RHEA_CONTACT_DELAY_MS);
+      }
     },
     [commitSave]
   );
+
+  const handleAdvanceDialogue = useCallback(() => {
+    setActiveDialogue((prev) => {
+      if (!prev) return null;
+      const sequence = getDialogueSequence(prev.speakerId);
+      if (prev.lineIndex >= sequence.lines.length - 1) {
+        return prev;
+      }
+      playDialogueAdvanceSound(latestSaveRef.current.audioEnabled);
+      return {
+        ...prev,
+        lineIndex: prev.lineIndex + 1,
+      };
+    });
+  }, []);
+
+  const handleFinishDialogue = useCallback(() => {
+    if (!activeDialogue) return;
+
+    const current = latestSaveRef.current;
+    if (activeDialogue.speakerId === 'marnie') {
+      const nextSave = completeMarnieGuidanceInSave(current);
+      commitSave(nextSave);
+
+      const nextStatus = getNarrativeStatus(nextSave);
+      if (nextStatus.rheaContactAvailable) {
+        playRheaContactSound(nextSave.audioEnabled);
+        setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
+      } else {
+        playPlotSelectSound(nextSave.audioEnabled);
+        setActiveDialogue(null);
+      }
+      return;
+    }
+
+    const nextSave = completeRheaContactInSave(current);
+    if (!nextSave) {
+      return;
+    }
+    commitSave(nextSave);
+    playPlotSelectSound(nextSave.audioEnabled);
+    setActiveDialogue(null);
+  }, [activeDialogue, commitSave]);
+
+  const handleOpenRheaContact = useCallback(() => {
+    const current = latestSaveRef.current;
+    if (!getNarrativeStatus(current).rheaContactAvailable) {
+      return;
+    }
+    if (rheaTimerRef.current !== null) {
+      window.clearTimeout(rheaTimerRef.current);
+      rheaTimerRef.current = null;
+    }
+    playRheaContactSound(current.audioEnabled);
+    setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
+  }, []);
 
   const handleToggleAudio = useCallback(() => {
     const current = latestSaveRef.current;
@@ -294,9 +401,14 @@ export function App() {
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
     }
+    if (rheaTimerRef.current !== null) {
+      window.clearTimeout(rheaTimerRef.current);
+      rheaTimerRef.current = null;
+    }
 
     const fresh = resetGameSave();
     commitSave(fresh);
+    setActiveDialogue(getInitialDialogueState(fresh));
     playPlotDeselectSound(fresh.audioEnabled);
     setJustReset(true);
 
@@ -325,6 +437,10 @@ export function App() {
     }
   }, []);
 
+  const activeSequence = activeDialogue
+    ? getDialogueSequence(activeDialogue.speakerId)
+    : null;
+
   return (
     <main className="relative flex flex-col w-full h-[100dvh] overflow-hidden bg-[#1E3129]">
       <RanchScene
@@ -341,6 +457,8 @@ export function App() {
         plots={saveState.plots}
         ranchResourceBalance={saveState.ranchResourceBalance}
         codexEntry={saveState.codex.unidentified_convergence_creature}
+        narrativeStatus={narrativeStatus}
+        isDialogueActive={activeSequence !== null}
         collectionNotice={collectionNotice}
         audioEnabled={saveState.audioEnabled}
         justReset={justReset}
@@ -348,6 +466,7 @@ export function App() {
         onDeselectPlot={handleClearSelection}
         onResetSave={handleResetSave}
         onOpenCodex={handleOpenCodex}
+        onOpenRheaContact={handleOpenRheaContact}
         onDismissNotice={handleDismissNotice}
         onPreparePlot={handlePreparePlot}
         onPlantCrop={handlePlantCrop}
@@ -355,6 +474,15 @@ export function App() {
         onTriggerEmergence={handleTriggerEmergence}
         onCollectCreature={handleCollectCreature}
       />
+
+      {activeSequence && activeDialogue && (
+        <DialogueBox
+          sequence={activeSequence}
+          lineIndex={activeDialogue.lineIndex}
+          onAdvance={handleAdvanceDialogue}
+          onFinish={handleFinishDialogue}
+        />
+      )}
 
       <CodexModal
         isOpen={isCodexOpen}
