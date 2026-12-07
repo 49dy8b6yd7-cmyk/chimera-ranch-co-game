@@ -1,5 +1,6 @@
 import React from 'react';
 import type { RanchPlot } from '../types/ranch';
+import { ConvergenceSprout } from './ConvergenceSprout';
 
 interface RanchSceneProps {
   plots: RanchPlot[];
@@ -30,6 +31,25 @@ function diamondPoints(cx: number, cy: number, hw: number, hh: number): string {
   return `${cx},${cy - hh} ${cx + hw},${cy} ${cx},${cy + hh} ${cx - hw},${cy}`;
 }
 
+function getPlotAccessibleSummary(plot: RanchPlot): string {
+  if (plot.status === 'empty') {
+    return 'empty untouched soil';
+  }
+  if (plot.status === 'prepared') {
+    return 'prepared soil ready to plant';
+  }
+  if (plot.crop) {
+    const stageLabel =
+      plot.crop.stage === 1
+        ? 'newly planted seedling, stage 1 of 3'
+        : plot.crop.stage === 2
+        ? 'developing sprout, stage 2 of 3'
+        : 'mature crop, stage 3 of 3';
+    return `${plot.crop.name}, ${stageLabel}`;
+  }
+  return plot.status;
+}
+
 export const RanchScene: React.FC<RanchSceneProps> = ({
   plots,
   selectedPlotId,
@@ -55,7 +75,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
 
   return (
     <div
-      className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden"
+      className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden pt-16 pb-32 sm:pt-16 sm:pb-28 px-2"
       onClick={onClearSelection}
     >
       {/* Atmospheric sky-to-meadow backdrop filling any aspect ratio */}
@@ -68,7 +88,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
       />
 
       <svg
-        viewBox="0 0 680 600"
+        viewBox="0 0 680 580"
         preserveAspectRatio="xMidYMid meet"
         className="relative z-10 w-full h-full max-w-[1040px] max-h-full select-none"
         role="img"
@@ -86,9 +106,14 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             <stop offset="100%" stopColor="#5D9945" />
           </linearGradient>
 
+          <linearGradient id="emptySoilBase" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#A6886B" />
+            <stop offset="100%" stopColor="#876A50" />
+          </linearGradient>
+
           <linearGradient id="soilBase" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#7C4D36" />
-            <stop offset="100%" stopColor="#5B3624" />
+            <stop offset="0%" stopColor="#754731" />
+            <stop offset="100%" stopColor="#532F1F" />
           </linearGradient>
 
           <radialGradient id="lanternWarmth" cx="50%" cy="50%" r="50%">
@@ -229,16 +254,13 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
 
         {/* Back Split-Rail Ranch Fence */}
         <g pointerEvents="none" stroke="#271D19" strokeLinejoin="round" strokeLinecap="round">
-          {/* Upper-Left Fence Span: (132, 270) to (340, 166) */}
           <line x1="142" y1="252" x2="340" y2="153" stroke="#9B6740" strokeWidth="6" />
           <line x1="142" y1="252" x2="340" y2="153" stroke="#271D19" strokeWidth="2" opacity="0.35" />
           <line x1="142" y1="238" x2="340" y2="139" stroke="#B37A4E" strokeWidth="6" />
 
-          {/* Upper-Right Fence Span: (340, 166) to (548, 270) */}
           <line x1="340" y1="153" x2="538" y2="252" stroke="#8C5B38" strokeWidth="6" />
           <line x1="340" y1="139" x2="538" y2="238" stroke="#A36B44" strokeWidth="6" />
 
-          {/* Fence Posts */}
           {[
             { x: 142, y: 268 },
             { x: 208, y: 235 },
@@ -274,7 +296,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
           ))}
         </g>
 
-        {/* North Lantern Post (Supernatural Ranch Atmosphere) */}
+        {/* North Lantern Post */}
         <g pointerEvents="none" transform="translate(340, 178)">
           <circle cx="0" cy="-42" r="40" fill="url(#lanternWarmth)" className="lantern-halo" />
           <rect x="-4" y="-44" width="8" height="44" rx="2" fill="#463E3A" stroke="#271D19" strokeWidth="2.5" />
@@ -285,7 +307,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
 
         {/* Decorative Wildflowers, Grass Tufts & Stepping Stones */}
         <g pointerEvents="none">
-          {/* Meadow Grass Tufts */}
           {[
             { x: 162, y: 298 },
             { x: 486, y: 256 },
@@ -302,13 +323,11 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             />
           ))}
 
-          {/* Tiny Wildflowers */}
           <circle cx="182" cy="272" r="3.2" fill="#FAF0B8" stroke="#271D19" strokeWidth="1.2" />
           <circle cx="192" cy="279" r="2.6" fill="#F29B7E" stroke="#271D19" strokeWidth="1.2" />
           <circle cx="508" cy="284" r="3.2" fill="#9AE4CF" stroke="#271D19" strokeWidth="1.2" />
           <circle cx="496" cy="292" r="2.6" fill="#FAF0B8" stroke="#271D19" strokeWidth="1.2" />
 
-          {/* Flagstone Stepping Path leading to the ranch patch */}
           <ellipse cx="426" cy="376" rx="16" ry="8" fill="#A6A89E" stroke="#271D19" strokeWidth="2.2" />
           <ellipse cx="464" cy="356" rx="13" ry="6.5" fill="#96998E" stroke="#271D19" strokeWidth="2.2" />
           <ellipse cx="500" cy="338" rx="11" ry="5.5" fill="#A6A89E" stroke="#271D19" strokeWidth="2.2" />
@@ -319,10 +338,12 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
           {orderedPlots.map((plot) => {
             const { x: cx, y: cy } = isoPlotCenter(plot.col, plot.row);
             const isSelected = plot.id === selectedPlotId;
+            const isWorkedSoil = plot.status !== 'empty';
+            const isMatureCrop = plot.crop?.stage === 3;
 
             return (
               <g key={plot.id}>
-                {/* Plot Ground Shadow (stays flat on meadow when plot lifts) */}
+                {/* Plot Ground Shadow */}
                 <polygon
                   points={diamondPoints(cx, cy + BED_DEPTH + 2, PLOT_HALF_W + 2, PLOT_HALF_H + 1)}
                   fill="#2C5222"
@@ -335,7 +356,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                   role="button"
                   tabIndex={0}
                   aria-pressed={isSelected}
-                  aria-label={`${plot.label}, ${plot.description}, ${
+                  aria-label={`${plot.label}, ${getPlotAccessibleSummary(plot)}, ${
                     isSelected ? 'selected' : 'tap to select'
                   }`}
                   className={`plot-group ${isSelected ? 'plot-group--selected' : ''}`}
@@ -367,7 +388,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                   {/* Raised Cedar Frame Left Wall */}
                   <polygon
                     points={`${cx - PLOT_HALF_W},${cy} ${cx},${cy + PLOT_HALF_H} ${cx},${cy + PLOT_HALF_H + BED_DEPTH} ${cx - PLOT_HALF_W},${cy + BED_DEPTH}`}
-                    fill="#B3784C"
+                    fill={isWorkedSoil ? '#B3784C' : '#9C7E63'}
                     stroke="#271D19"
                     strokeWidth="2.5"
                     strokeLinejoin="round"
@@ -376,7 +397,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                   {/* Raised Cedar Frame Right Wall */}
                   <polygon
                     points={`${cx},${cy + PLOT_HALF_H} ${cx + PLOT_HALF_W},${cy} ${cx + PLOT_HALF_W},${cy + BED_DEPTH} ${cx},${cy + PLOT_HALF_H + BED_DEPTH}`}
-                    fill="#8E5933"
+                    fill={isWorkedSoil ? '#8E5933' : '#7C624C'}
                     stroke="#271D19"
                     strokeWidth="2.5"
                     strokeLinejoin="round"
@@ -385,59 +406,90 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                   {/* Raised Cedar Frame Top Rim */}
                   <polygon
                     points={diamondPoints(cx, cy, PLOT_HALF_W, PLOT_HALF_H)}
-                    fill="#C98E5E"
+                    fill={isWorkedSoil ? '#C98E5E' : '#B59679'}
                     stroke={isSelected ? '#FFD15C' : '#271D19'}
                     strokeWidth={isSelected ? 4 : 2.8}
                     strokeLinejoin="round"
                   />
 
-                  {/* Tilled Loam Soil Bed */}
+                  {/* Soil Bed Surface (Empty untouched vs. Prepared/Worked rich loam) */}
                   <polygon
                     points={diamondPoints(cx, cy, INNER_HALF_W, INNER_HALF_H)}
-                    fill="url(#soilBase)"
+                    fill={isWorkedSoil ? 'url(#soilBase)' : 'url(#emptySoilBase)'}
                     stroke="#271D19"
                     strokeWidth="2.2"
                     strokeLinejoin="round"
                   />
 
-                  {/* Illustrated Isometric Soil Furrow Ridges */}
-                  <g
-                    stroke="#4B2B1C"
-                    strokeWidth="3.2"
-                    strokeLinecap="round"
-                    pointerEvents="none"
-                  >
-                    <line x1={cx - 34} y1={cy - 6} x2={cx + 6} y2={cy - 26} />
-                    <line x1={cx - 22} y1={cy + 3} x2={cx + 22} y2={cy - 19} />
-                    <line x1={cx - 10} y1={cy + 12} x2={cx + 34} y2={cy - 10} />
-                    <line x1={cx + 2} y1={cy + 21} x2={cx + 42} y2={cy + 1} />
-                  </g>
+                  {isWorkedSoil ? (
+                    <>
+                      {/* Prepared / Worked Soil Furrow Ridges */}
+                      <g
+                        stroke="#422416"
+                        strokeWidth="3.4"
+                        strokeLinecap="round"
+                        pointerEvents="none"
+                      >
+                        <line x1={cx - 34} y1={cy - 6} x2={cx + 6} y2={cy - 26} />
+                        <line x1={cx - 22} y1={cy + 3} x2={cx + 22} y2={cy - 19} />
+                        <line x1={cx - 10} y1={cy + 12} x2={cx + 34} y2={cy - 10} />
+                        <line x1={cx + 2} y1={cy + 21} x2={cx + 42} y2={cy + 1} />
+                      </g>
 
-                  {/* Soil Ridge Highlights */}
-                  <g
-                    stroke="#915E45"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    opacity="0.7"
-                    pointerEvents="none"
-                  >
-                    <line x1={cx - 30} y1={cy - 8} x2={cx + 4} y2={cy - 25} />
-                    <line x1={cx - 18} y1={cy + 1} x2={cx + 20} y2={cy - 18} />
-                    <line x1={cx - 6} y1={cy + 10} x2={cx + 32} y2={cy - 9} />
-                  </g>
+                      {/* Worked Soil Highlights */}
+                      <g
+                        stroke="#945F44"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        opacity="0.78"
+                        pointerEvents="none"
+                      >
+                        <line x1={cx - 30} y1={cy - 8} x2={cx + 4} y2={cy - 25} />
+                        <line x1={cx - 18} y1={cy + 1} x2={cx + 20} y2={cy - 18} />
+                        <line x1={cx - 6} y1={cy + 10} x2={cx + 32} y2={cy - 9} />
+                      </g>
 
-                  {/* Tiny Supernatural Mineral Speckle & Pebbles */}
-                  <circle cx={cx - 18} cy={cy - 6} r="2" fill="#8C6B5A" pointerEvents="none" />
-                  <circle cx={cx + 18} cy={cy + 6} r="1.8" fill="#7DE8CE" opacity="0.8" pointerEvents="none" />
+                      {/* Supernatural Mineral Glints in Prepared Loam */}
+                      <circle cx={cx - 20} cy={cy - 5} r="1.9" fill="#9E765F" pointerEvents="none" />
+                      <circle cx={cx + 22} cy={cy + 5} r="2" fill="#7DE8CE" opacity="0.88" pointerEvents="none" />
+                      <circle cx={cx - 4} cy={cy + 14} r="1.6" fill="#FFE082" opacity="0.72" pointerEvents="none" />
+                    </>
+                  ) : (
+                    <>
+                      {/* Empty Untouched Soil Details (dry pebbles + tiny wild sprigs) */}
+                      <g pointerEvents="none">
+                        <ellipse cx={cx - 20} cy={cy - 4} rx="4" ry="2.2" fill="#7D634C" opacity="0.65" />
+                        <ellipse cx={cx + 16} cy={cy + 6} rx="3.4" ry="1.9" fill="#BA9E82" opacity="0.75" />
+                        <ellipse cx={cx + 4} cy={cy - 11} rx="2.8" ry="1.5" fill="#7D634C" opacity="0.6" />
+                        <path
+                          d={`M ${cx - 8} ${cy + 5} L ${cx - 10} ${cy - 1} M ${cx - 8} ${cy + 5} L ${cx - 5} ${cy}`}
+                          stroke="#6B9E52"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d={`M ${cx + 20} ${cy - 4} L ${cx + 18} ${cy - 9} M ${cx + 20} ${cy - 4} L ${cx + 23} ${cy - 8}`}
+                          stroke="#6B9E52"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                        />
+                      </g>
+                    </>
+                  )}
 
                   {/* Warm Selection Sheen Overlay */}
                   {isSelected && (
                     <polygon
                       points={diamondPoints(cx, cy, INNER_HALF_W, INNER_HALF_H)}
                       fill="#FFE28A"
-                      opacity="0.18"
+                      opacity="0.16"
                       pointerEvents="none"
                     />
+                  )}
+
+                  {/* Planted Convergence Sprout Artwork (Stages 1, 2, 3) */}
+                  {plot.crop && (
+                    <ConvergenceSprout cx={cx} cy={cy - 2} stage={plot.crop.stage} />
                   )}
 
                   {/* Plot Number Marker Badge on Front Corner */}
@@ -448,7 +500,15 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                       width="26"
                       height="16"
                       rx="5"
-                      fill={isSelected ? '#FFD15C' : '#FAF6EE'}
+                      fill={
+                        isSelected
+                          ? '#FFD15C'
+                          : isMatureCrop
+                          ? '#7CECD2'
+                          : isWorkedSoil
+                          ? '#FAF6EE'
+                          : '#E8DFCE'
+                      }
                       stroke="#271D19"
                       strokeWidth="2"
                     />
@@ -475,19 +535,15 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                       strokeLinejoin="round"
                       pointerEvents="none"
                     >
-                      {/* North Corner Bracket */}
                       <path
                         d={`M ${cx - 14} ${cy - PLOT_HALF_H + 1} L ${cx} ${cy - PLOT_HALF_H - 6} L ${cx + 14} ${cy - PLOT_HALF_H + 1}`}
                       />
-                      {/* South Corner Bracket */}
                       <path
                         d={`M ${cx - 14} ${cy + PLOT_HALF_H + 4} L ${cx} ${cy + PLOT_HALF_H + 11} L ${cx + 14} ${cy + PLOT_HALF_H + 4}`}
                       />
-                      {/* West Corner Bracket */}
                       <path
                         d={`M ${cx - PLOT_HALF_W + 4} ${cy - 7} L ${cx - PLOT_HALF_W - 8} ${cy} L ${cx - PLOT_HALF_W + 4} ${cy + 7}`}
                       />
-                      {/* East Corner Bracket */}
                       <path
                         d={`M ${cx + PLOT_HALF_W - 4} ${cy - 7} L ${cx + PLOT_HALF_W + 8} ${cy} L ${cx + PLOT_HALF_W - 4} ${cy + 7}`}
                       />
@@ -501,7 +557,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
 
         {/* Foreground Mossy Boulder & West Lantern Post */}
         <g pointerEvents="none">
-          {/* Mossy Boulders near Left Meadow */}
           <g transform="translate(154, 314)">
             <ellipse cx="0" cy="4" rx="16" ry="8" fill="#467A33" opacity="0.45" />
             <path
@@ -520,7 +575,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             />
           </g>
 
-          {/* West Mystical Lantern Post */}
           <g transform="translate(194, 344)">
             <circle cx="0" cy="-34" r="32" fill="url(#mysticGlow)" className="lantern-halo" />
             <rect x="-3.5" y="-34" width="7" height="34" rx="2" fill="#463E3A" stroke="#271D19" strokeWidth="2.2" />
@@ -528,7 +582,6 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
             <path d="M -9 -44 L 0 -50 L 9 -44 Z" fill="#38312E" stroke="#271D19" strokeWidth="2" />
           </g>
 
-          {/* Subtle Drifting Supernatural Meadow Motes */}
           <circle cx="212" cy="236" r="2.6" fill="#A3F7E0" className="meadow-mote" />
           <circle
             cx="488"

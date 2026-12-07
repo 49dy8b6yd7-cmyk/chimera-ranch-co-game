@@ -101,6 +101,22 @@
   animation: mote-float 4.2s ease-in-out infinite;
 }
 
+@keyframes sprout-sway {
+  0%,
+  100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(1.5deg);
+  }
+}
+
+.sprout-sway {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: sprout-sway 3.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .plot-group {
     transition: none;
@@ -111,7 +127,8 @@
   }
   .selection-brackets,
   .lantern-halo,
-  .meadow-mote {
+  .meadow-mote,
+  .sprout-sway {
     animation: none;
   }
 }

@@ -1,31 +1,81 @@
 import React from 'react';
-import { Volume2, VolumeX, RotateCcw, Check } from 'lucide-react';
+import { Volume2, VolumeX, RotateCcw, Check, Shovel, Sprout, Sun, X } from 'lucide-react';
 import type { RanchPlot } from '../types/ranch';
 
 interface HudOverlayProps {
   ranchName: string;
   selectedPlot: RanchPlot | null;
-  totalPlots: number;
+  plots: RanchPlot[];
   audioEnabled: boolean;
   justReset: boolean;
   onToggleAudio: () => void;
   onDeselectPlot: () => void;
   onResetSave: () => void;
+  onPreparePlot: (plotId: string) => void;
+  onPlantCrop: (plotId: string) => void;
+  onAdvanceGrowth: (plotId: string) => void;
+}
+
+function getPlotStatusHeadline(plot: RanchPlot): string {
+  if (plot.crop) {
+    return `${plot.label} · ${plot.crop.name}`;
+  }
+  return plot.label;
+}
+
+function getPlotStatusDetail(plot: RanchPlot): string {
+  if (plot.status === 'empty') {
+    return 'Empty · Untouched soil';
+  }
+  if (plot.status === 'prepared') {
+    return 'Prepared · Ready for planting';
+  }
+  if (plot.crop) {
+    if (plot.crop.stage === 1) {
+      return 'Planted · Stage 1 of 3 · Seedling';
+    }
+    if (plot.crop.stage === 2) {
+      return 'Growing · Stage 2 of 3 · Developing sprout';
+    }
+    return 'Growing · Stage 3 of 3 · Mature and ready';
+  }
+  return plot.status;
+}
+
+function getBadgeBg(plot: RanchPlot): string {
+  if (plot.crop?.stage === 3) return 'bg-[#7CECD2]';
+  if (plot.crop) return 'bg-[#95E87E]';
+  if (plot.status === 'prepared') return 'bg-[#FFD15C]';
+  return 'bg-[#E8DFCE]';
 }
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   ranchName,
   selectedPlot,
-  totalPlots,
+  plots,
   audioEnabled,
   justReset,
   onToggleAudio,
   onDeselectPlot,
   onResetSave,
+  onPreparePlot,
+  onPlantCrop,
+  onAdvanceGrowth,
 }) => {
+  const preparedCount = plots.filter((p) => p.status === 'prepared').length;
+  const plantedCount = plots.filter((p) => p.crop !== null).length;
+
+  const canPrepare = selectedPlot?.status === 'empty';
+  const canPlant = selectedPlot?.status === 'prepared';
+  const canAdvance =
+    selectedPlot !== null &&
+    (selectedPlot.status === 'planted' || selectedPlot.status === 'growing') &&
+    selectedPlot.crop !== null &&
+    selectedPlot.crop.stage < 3;
+
   return (
     <>
-      {/* Top Compact Header (Safe-Area Aware for iPhone Notch / Dynamic Island) */}
+      {/* Top Compact Header */}
       <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex justify-center px-3 pt-[max(10px,env(safe-area-inset-top))]">
         <div className="pointer-events-auto w-full max-w-2xl flex items-center justify-between gap-3 rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-1.5">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -94,38 +144,73 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       <footer className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex justify-center px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         <div
           aria-live="polite"
-          className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-4 py-2.5 flex items-center justify-between gap-3"
+          className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3.5 py-2.5 flex flex-col gap-2.5"
         >
           {selectedPlot ? (
             <>
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className="h-10 w-10 shrink-0 rounded-xl bg-[#FFD15C] border-2 border-[#271D19] flex items-center justify-center font-extrabold text-sm text-[#271D19] tabular-nums"
-                  aria-hidden="true"
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`h-10 w-10 shrink-0 rounded-xl ${getBadgeBg(
+                      selectedPlot
+                    )} border-2 border-[#271D19] flex items-center justify-center font-extrabold text-sm text-[#271D19] tabular-nums`}
+                    aria-hidden="true"
+                  >
+                    {selectedPlot.code}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm sm:text-base font-extrabold text-[#271D19] truncate">
+                      {getPlotStatusHeadline(selectedPlot)}
+                    </p>
+                    <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
+                      {getPlotStatusDetail(selectedPlot)}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onDeselectPlot}
+                  aria-label="Deselect plot"
+                  className="min-h-[44px] px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs sm:text-sm font-bold text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
                 >
-                  {selectedPlot.code}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-[#271D19] truncate">
-                    {selectedPlot.label}
-                  </p>
-                  <p className="text-xs font-medium text-[#5D4C42] truncate">
-                    <span>Tilled Soil</span>
-                    <span aria-hidden="true"> · </span>
-                    <span>Selected</span>
-                    <span aria-hidden="true"> · </span>
-                    <span>Saved Locally</span>
-                  </p>
-                </div>
+                  <X className="h-4 w-4" />
+                  <span>Deselect</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={onDeselectPlot}
-                className="min-h-[44px] px-4 rounded-xl bg-[#271D19] text-[#FAF6EE] text-sm font-bold hover:bg-[#3A2D27] active:scale-95 transition-transform whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
-              >
-                Deselect
-              </button>
+              {canPrepare && (
+                <button
+                  type="button"
+                  onClick={() => onPreparePlot(selectedPlot.id)}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#FFD15C] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#F7C548] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                >
+                  <Shovel className="h-4.5 w-4.5 shrink-0" />
+                  <span>Prepare Soil</span>
+                </button>
+              )}
+
+              {canPlant && (
+                <button
+                  type="button"
+                  onClick={() => onPlantCrop(selectedPlot.id)}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#6EAD53] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#FAF6EE] hover:bg-[#5F9D45] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                >
+                  <Sprout className="h-4.5 w-4.5 shrink-0" />
+                  <span>Plant Convergence Sprout</span>
+                </button>
+              )}
+
+              {canAdvance && (
+                <button
+                  type="button"
+                  onClick={() => onAdvanceGrowth(selectedPlot.id)}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#5ECDB3] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#4DC0A5] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                >
+                  <Sun className="h-4.5 w-4.5 shrink-0" />
+                  <span>Advance Growth</span>
+                </button>
+              )}
             </>
           ) : (
             <div className="w-full flex items-center justify-between gap-3 min-h-[44px]">
@@ -134,13 +219,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   Tap a farm plot to select
                 </p>
                 <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
-                  <span>{totalPlots} Plots Available</span>
+                  <span>{plots.length} Plots</span>
                   <span aria-hidden="true"> · </span>
-                  <span>Offline Save Active</span>
+                  <span>{preparedCount} Prepared</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>{plantedCount} Planted</span>
                 </p>
               </div>
               <span className="text-xs font-semibold text-[#5D4C42] whitespace-nowrap shrink-0">
-                Isometric View
+                Offline Save
               </span>
             </div>
           )}

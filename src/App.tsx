@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RanchScene } from './components/RanchScene';
 import { HudOverlay } from './components/HudOverlay';
-import { loadGameSave, persistGameSave, resetGameSave } from './state/saveStore';
-import { playPlotDeselectSound, playPlotSelectSound } from './audio/tapFeedback';
-import type { ChimeraRanchSaveV1 } from './types/ranch';
+import {
+  loadGameSave,
+  persistGameSave,
+  resetGameSave,
+  STARTER_CROP_NAME,
+} from './state/saveStore';
+import {
+  playAdvanceGrowthSound,
+  playPlantCropSound,
+  playPlotDeselectSound,
+  playPlotSelectSound,
+  playPrepareSoilSound,
+} from './audio/tapFeedback';
+import type { ChimeraRanchSaveV2, CropGrowthStage } from './types/ranch';
 
 export function App() {
-  const [saveState, setSaveState] = useState<ChimeraRanchSaveV1>(() => loadGameSave());
+  const [saveState, setSaveState] = useState<ChimeraRanchSaveV2>(() => loadGameSave());
   const [justReset, setJustReset] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
 
@@ -54,6 +65,91 @@ export function App() {
     });
   }, []);
 
+  const handlePreparePlot = useCallback((plotId: string) => {
+    setSaveState((prev) => {
+      const target = prev.plots.find((plot) => plot.id === plotId);
+      if (!target || target.status !== 'empty') {
+        return prev;
+      }
+
+      playPrepareSoilSound(prev.audioEnabled);
+
+      return persistGameSave({
+        ...prev,
+        plots: prev.plots.map((plot) =>
+          plot.id === plotId
+            ? {
+                ...plot,
+                status: 'prepared',
+                crop: null,
+              }
+            : plot
+        ),
+      });
+    });
+  }, []);
+
+  const handlePlantCrop = useCallback((plotId: string) => {
+    setSaveState((prev) => {
+      const target = prev.plots.find((plot) => plot.id === plotId);
+      if (!target || target.status !== 'prepared') {
+        return prev;
+      }
+
+      playPlantCropSound(prev.audioEnabled);
+
+      return persistGameSave({
+        ...prev,
+        plots: prev.plots.map((plot) =>
+          plot.id === plotId
+            ? {
+                ...plot,
+                status: 'planted',
+                crop: {
+                  cropId: 'convergence_sprout',
+                  name: STARTER_CROP_NAME,
+                  stage: 1,
+                },
+              }
+            : plot
+        ),
+      });
+    });
+  }, []);
+
+  const handleAdvanceGrowth = useCallback((plotId: string) => {
+    setSaveState((prev) => {
+      const target = prev.plots.find((plot) => plot.id === plotId);
+      if (
+        !target ||
+        !target.crop ||
+        (target.status !== 'planted' && target.status !== 'growing') ||
+        target.crop.stage >= 3
+      ) {
+        return prev;
+      }
+
+      const nextStage: CropGrowthStage = target.crop.stage === 1 ? 2 : 3;
+      playAdvanceGrowthSound(prev.audioEnabled, nextStage === 3 ? 3 : 2);
+
+      return persistGameSave({
+        ...prev,
+        plots: prev.plots.map((plot) =>
+          plot.id === plotId && plot.crop
+            ? {
+                ...plot,
+                status: 'growing',
+                crop: {
+                  ...plot.crop,
+                  stage: nextStage,
+                },
+              }
+            : plot
+        ),
+      });
+    });
+  }, []);
+
   const handleToggleAudio = useCallback(() => {
     setSaveState((prev) => {
       const nextAudioEnabled = !prev.audioEnabled;
@@ -93,12 +189,15 @@ export function App() {
       <HudOverlay
         ranchName={saveState.ranchName}
         selectedPlot={selectedPlot}
-        totalPlots={saveState.plots.length}
+        plots={saveState.plots}
         audioEnabled={saveState.audioEnabled}
         justReset={justReset}
         onToggleAudio={handleToggleAudio}
         onDeselectPlot={handleClearSelection}
         onResetSave={handleResetSave}
+        onPreparePlot={handlePreparePlot}
+        onPlantCrop={handlePlantCrop}
+        onAdvanceGrowth={handleAdvanceGrowth}
       />
     </main>
   );
