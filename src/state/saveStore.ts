@@ -1,18 +1,38 @@
+import {
+  CREATURE_SPECIES_IDS,
+  CREATURE_SPECIES_REGISTRY,
+  isCreatureSpeciesId,
+  normalizeCreatureSpeciesId,
+} from '../data/creatures';
+import {
+  CROP_IDS,
+  CROP_REGISTRY,
+  computeUnlockedCropIds,
+  getCropDefinition,
+  isCropId,
+} from '../data/crops';
 import type {
-  ChimeraRanchSaveV5,
+  AtomicHarvestResult,
+  ChimeraRanchSaveV6,
   CodexCreatureEntry,
   CollectedCreatureRecord,
   CreatureId,
+  CreatureSpeciesId,
   CropGrowthStage,
+  CropId,
   EmergedCreature,
+  InventoryState,
   NarrativeProgress,
   NarrativeStage,
   NarrativeStatus,
+  OwnedCreatureRecord,
   PersistSaveResult,
   PlantedCrop,
   PlotStatus,
+  ProgressionState,
   RanchPlot,
   SaveLoadReport,
+  StableAssignmentRecord,
 } from '../types/ranch';
 
 /**
@@ -23,20 +43,24 @@ import type {
  * - v4 ('chimera_ranch_save_v4'): Milestone 4 adds ranchResourceBalance, collectedCreatures, codex; Milestone 6 adds narrative.
  * - v5 ('chimera_ranch_save_v5'): Milestone 7 adds monotonic saveSequence verification, pre-write validation,
  *   1-generation local backup ('chimera_ranch_save_backup_v5'), and damaged save preservation ('chimera_ranch_save_damaged_v5').
+ * - v6 ('chimera_ranch_save_v6'): Post-M8 Stage 1 adds multi-crop/species registries, inventory (seeds, materials, ranchResource),
+ *   individual ownedCreatures, stableAssignments, and lifetime collection progression unlocks.
  */
-export const SAVE_STORAGE_KEY_V5 = 'chimera_ranch_save_v5';
-export const SAVE_BACKUP_KEY_V5 = 'chimera_ranch_save_backup_v5';
-export const SAVE_DAMAGED_KEY_V5 = 'chimera_ranch_save_damaged_v5';
+export const SAVE_STORAGE_KEY_V6 = 'chimera_ranch_save_v6';
+export const SAVE_BACKUP_KEY_V6 = 'chimera_ranch_save_backup_v6';
+export const SAVE_DAMAGED_KEY_V6 = 'chimera_ranch_save_damaged_v6';
 
+export const LEGACY_SAVE_STORAGE_KEY_V5 = 'chimera_ranch_save_v5';
+export const LEGACY_SAVE_BACKUP_KEY_V5 = 'chimera_ranch_save_backup_v5';
 export const LEGACY_SAVE_STORAGE_KEY_V4 = 'chimera_ranch_save_v4';
 export const LEGACY_SAVE_STORAGE_KEY_V3 = 'chimera_ranch_save_v3';
 export const LEGACY_SAVE_STORAGE_KEY_V2 = 'chimera_ranch_save_v2';
 export const LEGACY_SAVE_STORAGE_KEY_V1 = 'chimera_ranch_save_v1';
 
-export const STARTER_CROP_NAME = 'Convergence Sprout';
+export const STARTER_CROP_NAME = CROP_REGISTRY.convergence_sprout.name;
 export const FIRST_CREATURE_TEMP_NAME = 'Unidentified Convergence Creature';
 export const FIRST_CREATURE_DESCRIPTION =
-  'A gentle, sprout-crowned ranch creature that emerged from a mature Convergence Sprout.';
+  CREATURE_SPECIES_REGISTRY.convergence_creature.description;
 
 export const RANCH_RESOURCE_NAME = 'Ranch Resource';
 export const COLLECTION_REWARD_AMOUNT = 10;
@@ -63,26 +87,95 @@ function createEmptyPlot(
   };
 }
 
-export function createDefaultEmergedCreature(): EmergedCreature {
+export function createDefaultEmergedCreature(
+  speciesId: CreatureId = 'convergence_creature'
+): EmergedCreature {
+  const canonicalId = normalizeCreatureSpeciesId(speciesId) ?? 'convergence_creature';
+  const def = CREATURE_SPECIES_REGISTRY[canonicalId];
   return {
-    creatureId: 'unidentified_convergence_creature',
-    name: FIRST_CREATURE_TEMP_NAME,
-    description: FIRST_CREATURE_DESCRIPTION,
+    creatureId: canonicalId,
+    name:
+      canonicalId === 'convergence_creature' ? FIRST_CREATURE_TEMP_NAME : def.name,
+    description: def.description,
     collected: false,
   };
 }
 
-export function createDefaultCodex(): Record<CreatureId, CodexCreatureEntry> {
+export function createDefaultCodex(): Record<CreatureSpeciesId, CodexCreatureEntry> {
   return {
-    unidentified_convergence_creature: {
-      creatureId: 'unidentified_convergence_creature',
+    convergence_creature: {
+      creatureId: 'convergence_creature',
       name: FIRST_CREATURE_TEMP_NAME,
-      description: FIRST_CREATURE_DESCRIPTION,
+      description: CREATURE_SPECIES_REGISTRY.convergence_creature.description,
       unlocked: false,
       timesCollected: 0,
       firstCollectedAt: null,
       lastCollectedAt: null,
     },
+    mandrake_grunt: {
+      creatureId: 'mandrake_grunt',
+      name: CREATURE_SPECIES_REGISTRY.mandrake_grunt.name,
+      description: CREATURE_SPECIES_REGISTRY.mandrake_grunt.description,
+      unlocked: false,
+      timesCollected: 0,
+      firstCollectedAt: null,
+      lastCollectedAt: null,
+    },
+    domovoi_caretaker: {
+      creatureId: 'domovoi_caretaker',
+      name: CREATURE_SPECIES_REGISTRY.domovoi_caretaker.name,
+      description: CREATURE_SPECIES_REGISTRY.domovoi_caretaker.description,
+      unlocked: false,
+      timesCollected: 0,
+      firstCollectedAt: null,
+      lastCollectedAt: null,
+    },
+    imp_sprout: {
+      creatureId: 'imp_sprout',
+      name: CREATURE_SPECIES_REGISTRY.imp_sprout.name,
+      description: CREATURE_SPECIES_REGISTRY.imp_sprout.description,
+      unlocked: false,
+      timesCollected: 0,
+      firstCollectedAt: null,
+      lastCollectedAt: null,
+    },
+  };
+}
+
+export function createDefaultSeeds(): Record<CropId, number> {
+  return {
+    convergence_sprout: 1,
+    mandrake_root: 0,
+    hearthgrain: 0,
+    cinderbud: 0,
+  };
+}
+
+export function createDefaultInventory(ranchResource = 0): InventoryState {
+  const safeResource =
+    typeof ranchResource === 'number' && Number.isFinite(ranchResource) && ranchResource >= 0
+      ? Math.floor(ranchResource)
+      : 0;
+  return {
+    seeds: createDefaultSeeds(),
+    materials: {},
+    ranchResource: safeResource,
+  };
+}
+
+export function createDefaultProgression(
+  lifetimeSuccessfulCollections = 0
+): ProgressionState {
+  const safeCount =
+    typeof lifetimeSuccessfulCollections === 'number' &&
+    Number.isFinite(lifetimeSuccessfulCollections) &&
+    lifetimeSuccessfulCollections >= 0
+      ? Math.floor(lifetimeSuccessfulCollections)
+      : 0;
+
+  return {
+    lifetimeSuccessfulCollections: safeCount,
+    unlockedCropIds: computeUnlockedCropIds(safeCount),
   };
 }
 
@@ -93,20 +186,28 @@ export function createDefaultNarrative(): NarrativeProgress {
   };
 }
 
-export function createDefaultSave(): ChimeraRanchSaveV5 {
+export function createDefaultSave(): ChimeraRanchSaveV6 {
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     saveSequence: 1,
     ranchName: 'CHIMERA RANCH CO.',
     selectedPlotId: null,
     plots: INITIAL_PLOT_TEMPLATES.map(createEmptyPlot),
     ranchResourceBalance: 0,
+    inventory: createDefaultInventory(0),
     collectedCreatures: [],
+    ownedCreatures: [],
+    stableAssignments: [],
     codex: createDefaultCodex(),
+    progression: createDefaultProgression(0),
     narrative: createDefaultNarrative(),
     audioEnabled: true,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function getStarterCodexEntry(save: ChimeraRanchSaveV6): CodexCreatureEntry {
+  return save.codex.convergence_creature;
 }
 
 function normalizeGrowthStage(stage: unknown): CropGrowthStage {
@@ -127,13 +228,17 @@ function normalizeCrop(rawCrop: unknown, status: PlotStatus): PlantedCrop | null
     };
   }
   const candidate = rawCrop as Partial<PlantedCrop>;
+  const cropId: CropId = isCropId(candidate.cropId)
+    ? candidate.cropId
+    : 'convergence_sprout';
+  const def = getCropDefinition(cropId);
   const stage = normalizeGrowthStage(candidate.stage);
   return {
-    cropId: 'convergence_sprout',
+    cropId,
     name:
       typeof candidate.name === 'string' && candidate.name.trim()
         ? candidate.name
-        : STARTER_CROP_NAME,
+        : def.name,
     stage: status === 'planted' ? 1 : stage < 2 ? 2 : stage,
   };
 }
@@ -143,19 +248,24 @@ function normalizeCreature(rawCreature: unknown, status: PlotStatus): EmergedCre
     return null;
   }
   if (!rawCreature || typeof rawCreature !== 'object') {
-    return createDefaultEmergedCreature();
+    return createDefaultEmergedCreature('convergence_creature');
   }
   const candidate = rawCreature as Partial<EmergedCreature>;
+  const speciesId =
+    normalizeCreatureSpeciesId(candidate.creatureId) ?? 'convergence_creature';
+  const def = CREATURE_SPECIES_REGISTRY[speciesId];
   return {
-    creatureId: 'unidentified_convergence_creature',
+    creatureId: speciesId,
     name:
       typeof candidate.name === 'string' && candidate.name.trim()
         ? candidate.name
-        : FIRST_CREATURE_TEMP_NAME,
+        : speciesId === 'convergence_creature'
+        ? FIRST_CREATURE_TEMP_NAME
+        : def.name,
     description:
       typeof candidate.description === 'string' && candidate.description.trim()
         ? candidate.description
-        : FIRST_CREATURE_DESCRIPTION,
+        : def.description,
     collected: false,
   };
 }
@@ -235,15 +345,23 @@ function normalizeCollectedRecords(rawRecords: unknown): CollectedCreatureRecord
     const candidate = entry as Partial<CollectedCreatureRecord>;
     if (typeof candidate.recordId !== 'string' || !candidate.recordId.trim()) continue;
 
+    const speciesId =
+      normalizeCreatureSpeciesId(candidate.creatureId) ?? 'convergence_creature';
+    const def = CREATURE_SPECIES_REGISTRY[speciesId];
+
     normalized.push({
       recordId: candidate.recordId,
-      creatureId: 'unidentified_convergence_creature',
+      creatureId: speciesId,
       name:
         typeof candidate.name === 'string' && candidate.name.trim()
           ? candidate.name
-          : FIRST_CREATURE_TEMP_NAME,
+          : speciesId === 'convergence_creature'
+          ? FIRST_CREATURE_TEMP_NAME
+          : def.name,
       sourcePlotId:
-        typeof candidate.sourcePlotId === 'string' ? candidate.sourcePlotId : 'plot-01',
+        typeof candidate.sourcePlotId === 'string' && candidate.sourcePlotId.trim()
+          ? candidate.sourcePlotId
+          : 'plot-01',
       rewardAmount:
         typeof candidate.rewardAmount === 'number' &&
         Number.isFinite(candidate.rewardAmount) &&
@@ -251,7 +369,7 @@ function normalizeCollectedRecords(rawRecords: unknown): CollectedCreatureRecord
           ? candidate.rewardAmount
           : COLLECTION_REWARD_AMOUNT,
       collectedAt:
-        typeof candidate.collectedAt === 'string'
+        typeof candidate.collectedAt === 'string' && candidate.collectedAt.trim()
           ? candidate.collectedAt
           : new Date().toISOString(),
     });
@@ -260,49 +378,255 @@ function normalizeCollectedRecords(rawRecords: unknown): CollectedCreatureRecord
   return normalized;
 }
 
-function normalizeCodex(
-  rawCodex: unknown,
+function normalizeOwnedCreatures(
+  rawOwned: unknown,
   collectedRecords: CollectedCreatureRecord[]
-): Record<CreatureId, CodexCreatureEntry> {
-  const defaults = createDefaultCodex();
-  const baseEntry = defaults.unidentified_convergence_creature;
+): OwnedCreatureRecord[] {
+  const seenIds = new Set<string>();
+  const normalized: OwnedCreatureRecord[] = [];
 
-  const rawEntry =
-    rawCodex &&
-    typeof rawCodex === 'object' &&
-    (rawCodex as Record<string, unknown>).unidentified_convergence_creature &&
-    typeof (rawCodex as Record<string, unknown>).unidentified_convergence_creature === 'object'
-      ? ((rawCodex as Record<string, unknown>)
-          .unidentified_convergence_creature as Partial<CodexCreatureEntry>)
-      : null;
+  if (Array.isArray(rawOwned) && rawOwned.length > 0) {
+    for (let i = 0; i < rawOwned.length; i++) {
+      const entry = rawOwned[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const candidate = entry as Partial<OwnedCreatureRecord>;
+      const speciesId =
+        normalizeCreatureSpeciesId(candidate.speciesId) ?? 'convergence_creature';
+      const def = CREATURE_SPECIES_REGISTRY[speciesId];
+      let instanceId =
+        typeof candidate.instanceId === 'string' && candidate.instanceId.trim()
+          ? candidate.instanceId.trim()
+          : `creature-${i + 1}`;
+      while (seenIds.has(instanceId)) {
+        instanceId = `${instanceId}-dup-${seenIds.size + 1}`;
+      }
+      seenIds.add(instanceId);
 
-  const rawTimes =
-    rawEntry &&
-    typeof rawEntry.timesCollected === 'number' &&
-    Number.isFinite(rawEntry.timesCollected) &&
-    rawEntry.timesCollected >= 0
-      ? Math.floor(rawEntry.timesCollected)
-      : 0;
+      normalized.push({
+        instanceId,
+        speciesId,
+        name:
+          typeof candidate.name === 'string' && candidate.name.trim()
+            ? candidate.name
+            : speciesId === 'convergence_creature'
+            ? FIRST_CREATURE_TEMP_NAME
+            : def.name,
+        sourcePlotId:
+          typeof candidate.sourcePlotId === 'string' && candidate.sourcePlotId.trim()
+            ? candidate.sourcePlotId
+            : 'plot-01',
+        collectedAt:
+          typeof candidate.collectedAt === 'string' && candidate.collectedAt.trim()
+            ? candidate.collectedAt
+            : new Date().toISOString(),
+        assignedStationId:
+          typeof candidate.assignedStationId === 'string' &&
+          candidate.assignedStationId.trim()
+            ? candidate.assignedStationId.trim()
+            : null,
+      });
+    }
+    return normalized;
+  }
 
-  const timesCollected = Math.max(rawTimes, collectedRecords.length);
-  const unlocked = timesCollected > 0;
+  // Legacy v1-v5 saves had collectedCreatures without ownedCreatures.
+  for (let i = 0; i < collectedRecords.length; i++) {
+    const record = collectedRecords[i];
+    const speciesId =
+      normalizeCreatureSpeciesId(record.creatureId) ?? 'convergence_creature';
+    let instanceId = record.recordId.trim() || `migrated-creature-${i + 1}`;
+    while (seenIds.has(instanceId)) {
+      instanceId = `${instanceId}-${seenIds.size + 1}`;
+    }
+    seenIds.add(instanceId);
+
+    normalized.push({
+      instanceId,
+      speciesId,
+      name: record.name,
+      sourcePlotId: record.sourcePlotId,
+      collectedAt: record.collectedAt,
+      assignedStationId: null,
+    });
+  }
+
+  return normalized;
+}
+
+function normalizeStableAssignments(
+  rawAssignments: unknown,
+  ownedCreatures: OwnedCreatureRecord[]
+): { ownedCreatures: OwnedCreatureRecord[]; stableAssignments: StableAssignmentRecord[] } {
+  const ownedById = new Map<string, OwnedCreatureRecord>(
+    ownedCreatures.map((creature) => [
+      creature.instanceId,
+      { ...creature, assignedStationId: null },
+    ])
+  );
+  const stableAssignments: StableAssignmentRecord[] = [];
+  const assignedCreatures = new Set<string>();
+  const seenAssignmentIds = new Set<string>();
+
+  if (Array.isArray(rawAssignments)) {
+    for (let i = 0; i < rawAssignments.length; i++) {
+      const entry = rawAssignments[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const candidate = entry as Partial<StableAssignmentRecord>;
+      if (
+        typeof candidate.creatureInstanceId !== 'string' ||
+        typeof candidate.stationId !== 'string' ||
+        !candidate.stationId.trim()
+      ) {
+        continue;
+      }
+
+      const owned = ownedById.get(candidate.creatureInstanceId);
+      if (!owned || assignedCreatures.has(candidate.creatureInstanceId)) {
+        continue;
+      }
+
+      let assignmentId =
+        typeof candidate.assignmentId === 'string' && candidate.assignmentId.trim()
+          ? candidate.assignmentId.trim()
+          : `assign-${i + 1}`;
+      while (seenAssignmentIds.has(assignmentId)) {
+        assignmentId = `${assignmentId}-${seenAssignmentIds.size + 1}`;
+      }
+      seenAssignmentIds.add(assignmentId);
+      assignedCreatures.add(candidate.creatureInstanceId);
+
+      const stationId = candidate.stationId.trim();
+      owned.assignedStationId = stationId;
+      stableAssignments.push({
+        assignmentId,
+        creatureInstanceId: candidate.creatureInstanceId,
+        stationId,
+        assignedAt:
+          typeof candidate.assignedAt === 'string' && candidate.assignedAt.trim()
+            ? candidate.assignedAt
+            : new Date().toISOString(),
+      });
+    }
+  }
 
   return {
-    unidentified_convergence_creature: {
+    ownedCreatures: Array.from(ownedById.values()),
+    stableAssignments,
+  };
+}
+
+function normalizeCodex(
+  rawCodex: unknown,
+  collectedRecords: CollectedCreatureRecord[],
+  ownedCreatures: OwnedCreatureRecord[]
+): Record<CreatureSpeciesId, CodexCreatureEntry> {
+  const defaults = createDefaultCodex();
+  const codexObj =
+    rawCodex && typeof rawCodex === 'object'
+      ? (rawCodex as Record<string, unknown>)
+      : {};
+
+  const result = { ...defaults };
+
+  for (const speciesId of CREATURE_SPECIES_IDS) {
+    const baseEntry = defaults[speciesId];
+    let rawEntryUnknown = codexObj[speciesId];
+    if (
+      speciesId === 'convergence_creature' &&
+      (!rawEntryUnknown || typeof rawEntryUnknown !== 'object')
+    ) {
+      rawEntryUnknown = codexObj.unidentified_convergence_creature;
+    }
+
+    const rawEntry =
+      rawEntryUnknown && typeof rawEntryUnknown === 'object'
+        ? (rawEntryUnknown as Partial<CodexCreatureEntry>)
+        : null;
+
+    const matchingCollected = collectedRecords.filter(
+      (r) => normalizeCreatureSpeciesId(r.creatureId) === speciesId
+    );
+    const matchingOwned = ownedCreatures.filter((o) => o.speciesId === speciesId);
+
+    const rawTimes =
+      rawEntry &&
+      typeof rawEntry.timesCollected === 'number' &&
+      Number.isFinite(rawEntry.timesCollected) &&
+      rawEntry.timesCollected >= 0
+        ? Math.floor(rawEntry.timesCollected)
+        : 0;
+
+    const timesCollected = Math.max(
+      rawTimes,
+      matchingCollected.length,
+      matchingOwned.length
+    );
+    const unlocked = timesCollected > 0;
+
+    result[speciesId] = {
       ...baseEntry,
       unlocked,
       timesCollected,
       firstCollectedAt: unlocked
         ? typeof rawEntry?.firstCollectedAt === 'string'
           ? rawEntry.firstCollectedAt
-          : collectedRecords[0]?.collectedAt ?? null
+          : matchingCollected[0]?.collectedAt ?? matchingOwned[0]?.collectedAt ?? null
         : null,
       lastCollectedAt: unlocked
         ? typeof rawEntry?.lastCollectedAt === 'string'
           ? rawEntry.lastCollectedAt
-          : collectedRecords[collectedRecords.length - 1]?.collectedAt ?? null
+          : matchingCollected[matchingCollected.length - 1]?.collectedAt ??
+            matchingOwned[matchingOwned.length - 1]?.collectedAt ??
+            null
         : null,
-    },
+    };
+  }
+
+  return result;
+}
+
+function normalizeInventory(
+  rawInventory: unknown,
+  ranchResourceBalance: number
+): InventoryState {
+  const seeds = createDefaultSeeds();
+  const materials: Record<string, number> = {};
+
+  if (rawInventory && typeof rawInventory === 'object') {
+    const invObj = rawInventory as {
+      seeds?: unknown;
+      materials?: unknown;
+    };
+
+    if (invObj.seeds && typeof invObj.seeds === 'object') {
+      const rawSeeds = invObj.seeds as Record<string, unknown>;
+      for (const cropId of CROP_IDS) {
+        const val = rawSeeds[cropId];
+        if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+          seeds[cropId] = Math.floor(val);
+        }
+      }
+    }
+
+    if (invObj.materials && typeof invObj.materials === 'object' && !Array.isArray(invObj.materials)) {
+      const rawMaterials = invObj.materials as Record<string, unknown>;
+      for (const [key, val] of Object.entries(rawMaterials)) {
+        if (
+          key.trim() &&
+          typeof val === 'number' &&
+          Number.isFinite(val) &&
+          val >= 0
+        ) {
+          materials[key] = Math.floor(val);
+        }
+      }
+    }
+  }
+
+  return {
+    seeds,
+    materials,
+    ranchResource: ranchResourceBalance,
   };
 }
 
@@ -321,7 +645,7 @@ function normalizeNarrative(rawNarrative: unknown): NarrativeProgress {
   };
 }
 
-function buildMigratedV5(raw: Record<string, unknown>): ChimeraRanchSaveV5 {
+function buildMigratedV6(raw: Record<string, unknown>): ChimeraRanchSaveV6 {
   const plots = normalizePlots(raw.plots);
   const validIds = new Set(plots.map((p) => p.id));
   const selectedPlotId =
@@ -330,7 +654,12 @@ function buildMigratedV5(raw: Record<string, unknown>): ChimeraRanchSaveV5 {
       : null;
 
   const collectedCreatures = normalizeCollectedRecords(raw.collectedCreatures);
-  const codex = normalizeCodex(raw.codex, collectedCreatures);
+  const rawOwned = normalizeOwnedCreatures(raw.ownedCreatures, collectedCreatures);
+  const { ownedCreatures, stableAssignments } = normalizeStableAssignments(
+    raw.stableAssignments,
+    rawOwned
+  );
+  const codex = normalizeCodex(raw.codex, collectedCreatures, ownedCreatures);
   const narrative = normalizeNarrative(raw.narrative);
 
   const rawBalance = raw.ranchResourceBalance;
@@ -343,6 +672,30 @@ function buildMigratedV5(raw: Record<string, unknown>): ChimeraRanchSaveV5 {
       ? Math.floor(rawBalance)
       : fallbackEarnedBalance;
 
+  const inventory = normalizeInventory(raw.inventory, ranchResourceBalance);
+
+  const totalCodexCollections = CREATURE_SPECIES_IDS.reduce(
+    (sum, id) => sum + codex[id].timesCollected,
+    0
+  );
+  const rawProg =
+    raw.progression && typeof raw.progression === 'object'
+      ? (raw.progression as Partial<ProgressionState>)
+      : null;
+  const rawLifetime =
+    rawProg &&
+    typeof rawProg.lifetimeSuccessfulCollections === 'number' &&
+    Number.isFinite(rawProg.lifetimeSuccessfulCollections) &&
+    rawProg.lifetimeSuccessfulCollections >= 0
+      ? Math.floor(rawProg.lifetimeSuccessfulCollections)
+      : 0;
+  const lifetimeSuccessfulCollections = Math.max(
+    rawLifetime,
+    totalCodexCollections,
+    collectedCreatures.length,
+    ownedCreatures.length
+  );
+
   const rawSeq = raw.saveSequence;
   const saveSequence =
     typeof rawSeq === 'number' && Number.isFinite(rawSeq) && rawSeq >= 1
@@ -350,7 +703,7 @@ function buildMigratedV5(raw: Record<string, unknown>): ChimeraRanchSaveV5 {
       : 1;
 
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     saveSequence,
     ranchName:
       typeof raw.ranchName === 'string' && raw.ranchName.trim()
@@ -359,28 +712,38 @@ function buildMigratedV5(raw: Record<string, unknown>): ChimeraRanchSaveV5 {
     selectedPlotId,
     plots,
     ranchResourceBalance,
+    inventory,
     collectedCreatures,
+    ownedCreatures,
+    stableAssignments,
     codex,
+    progression: createDefaultProgression(lifetimeSuccessfulCollections),
     narrative,
     audioEnabled: typeof raw.audioEnabled === 'boolean' ? raw.audioEnabled : true,
     updatedAt:
-      typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+      typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+        ? raw.updatedAt
+        : new Date().toISOString(),
   };
 }
 
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
 /**
- * Strict structural validation run on v5 saves before persisting and during readback verification.
+ * Strict structural & domain validation run on v6 saves before persisting and during readback verification.
  */
-export function validateSaveCandidate(candidate: unknown): candidate is ChimeraRanchSaveV5 {
+export function validateSaveCandidate(candidate: unknown): candidate is ChimeraRanchSaveV6 {
   if (!candidate || typeof candidate !== 'object') {
     return false;
   }
 
-  const save = candidate as Partial<ChimeraRanchSaveV5>;
-  if (save.schemaVersion !== 5) return false;
+  const save = candidate as Partial<ChimeraRanchSaveV6>;
+  if (save.schemaVersion !== 6) return false;
   if (
     typeof save.saveSequence !== 'number' ||
-    !Number.isFinite(save.saveSequence) ||
+    !Number.isInteger(save.saveSequence) ||
     save.saveSequence < 1
   ) {
     return false;
@@ -388,14 +751,11 @@ export function validateSaveCandidate(candidate: unknown): candidate is ChimeraR
   if (typeof save.ranchName !== 'string' || !save.ranchName.trim()) return false;
   if (typeof save.audioEnabled !== 'boolean') return false;
   if (typeof save.updatedAt !== 'string' || !save.updatedAt.trim()) return false;
-  if (
-    typeof save.ranchResourceBalance !== 'number' ||
-    !Number.isFinite(save.ranchResourceBalance) ||
-    save.ranchResourceBalance < 0
-  ) {
+  if (!isNonNegativeInteger(save.ranchResourceBalance)) {
     return false;
   }
 
+  // Validate plots
   if (!Array.isArray(save.plots) || save.plots.length !== INITIAL_PLOT_TEMPLATES.length) {
     return false;
   }
@@ -420,7 +780,9 @@ export function validateSaveCandidate(candidate: unknown): candidate is ChimeraR
     if (plot.status === 'planted' || plot.status === 'growing') {
       if (
         !plot.crop ||
-        plot.crop.cropId !== 'convergence_sprout' ||
+        !isCropId(plot.crop.cropId) ||
+        typeof plot.crop.name !== 'string' ||
+        !plot.crop.name.trim() ||
         (plot.crop.stage !== 1 && plot.crop.stage !== 2 && plot.crop.stage !== 3) ||
         plot.creature !== null
       ) {
@@ -429,7 +791,11 @@ export function validateSaveCandidate(candidate: unknown): candidate is ChimeraR
     } else if (plot.status === 'emerged') {
       if (
         !plot.creature ||
-        plot.creature.creatureId !== 'unidentified_convergence_creature' ||
+        !isCreatureSpeciesId(plot.creature.creatureId) ||
+        typeof plot.creature.name !== 'string' ||
+        !plot.creature.name.trim() ||
+        typeof plot.creature.description !== 'string' ||
+        !plot.creature.description.trim() ||
         plot.creature.collected !== false ||
         plot.crop !== null
       ) {
@@ -455,39 +821,222 @@ export function validateSaveCandidate(candidate: unknown): candidate is ChimeraR
     return false;
   }
 
+  // Validate inventory (seeds, materials, ranchResource parity)
+  if (!save.inventory || typeof save.inventory !== 'object' || Array.isArray(save.inventory)) {
+    return false;
+  }
+  if (
+    !isNonNegativeInteger(save.inventory.ranchResource) ||
+    save.inventory.ranchResource !== save.ranchResourceBalance
+  ) {
+    return false;
+  }
+  if (
+    !save.inventory.seeds ||
+    typeof save.inventory.seeds !== 'object' ||
+    Array.isArray(save.inventory.seeds)
+  ) {
+    return false;
+  }
+  const seedKeys = Object.keys(save.inventory.seeds);
+  if (seedKeys.length !== CROP_IDS.length) {
+    return false;
+  }
+  for (const key of seedKeys) {
+    if (!isCropId(key)) return false;
+    if (!isNonNegativeInteger(save.inventory.seeds[key])) return false;
+  }
+  if (
+    !save.inventory.materials ||
+    typeof save.inventory.materials !== 'object' ||
+    Array.isArray(save.inventory.materials)
+  ) {
+    return false;
+  }
+  for (const [matKey, matVal] of Object.entries(save.inventory.materials)) {
+    if (!matKey.trim() || !isNonNegativeInteger(matVal)) {
+      return false;
+    }
+  }
+
+  // Validate legacy collectedCreatures history log
   if (!Array.isArray(save.collectedCreatures)) {
     return false;
   }
-
   for (const record of save.collectedCreatures) {
     if (
       !record ||
       typeof record !== 'object' ||
       typeof record.recordId !== 'string' ||
       !record.recordId.trim() ||
-      record.creatureId !== 'unidentified_convergence_creature' ||
+      !isCreatureSpeciesId(record.creatureId) ||
       typeof record.name !== 'string' ||
+      !record.name.trim() ||
       typeof record.sourcePlotId !== 'string' ||
+      !record.sourcePlotId.trim() ||
       typeof record.rewardAmount !== 'number' ||
       !Number.isFinite(record.rewardAmount) ||
       record.rewardAmount < 0 ||
-      typeof record.collectedAt !== 'string'
+      typeof record.collectedAt !== 'string' ||
+      !record.collectedAt.trim()
     ) {
       return false;
     }
   }
 
-  const codexEntry = save.codex?.unidentified_convergence_creature;
+  // Validate individual owned creatures (unique instance IDs, valid species IDs)
+  if (!Array.isArray(save.ownedCreatures)) {
+    return false;
+  }
+  const ownedById = new Map<string, OwnedCreatureRecord>();
+  const ownedCountBySpecies: Record<CreatureSpeciesId, number> = {
+    convergence_creature: 0,
+    mandrake_grunt: 0,
+    domovoi_caretaker: 0,
+    imp_sprout: 0,
+  };
+  let assignedOwnedCount = 0;
+
+  for (const owned of save.ownedCreatures) {
+    if (
+      !owned ||
+      typeof owned !== 'object' ||
+      typeof owned.instanceId !== 'string' ||
+      !owned.instanceId.trim() ||
+      ownedById.has(owned.instanceId) ||
+      !isCreatureSpeciesId(owned.speciesId) ||
+      typeof owned.name !== 'string' ||
+      !owned.name.trim() ||
+      typeof owned.sourcePlotId !== 'string' ||
+      !owned.sourcePlotId.trim() ||
+      typeof owned.collectedAt !== 'string' ||
+      !owned.collectedAt.trim()
+    ) {
+      return false;
+    }
+    if (
+      owned.assignedStationId !== null &&
+      (typeof owned.assignedStationId !== 'string' || !owned.assignedStationId.trim())
+    ) {
+      return false;
+    }
+    if (owned.assignedStationId !== null) {
+      assignedOwnedCount += 1;
+    }
+    ownedById.set(owned.instanceId, owned);
+    ownedCountBySpecies[owned.speciesId] += 1;
+  }
+
+  // Validate stable assignments (must reference valid owned creatures, no duplicates)
+  if (!Array.isArray(save.stableAssignments)) {
+    return false;
+  }
+  const seenAssignmentIds = new Set<string>();
+  const assignedCreatureIds = new Set<string>();
+  for (const assignment of save.stableAssignments) {
+    if (
+      !assignment ||
+      typeof assignment !== 'object' ||
+      typeof assignment.assignmentId !== 'string' ||
+      !assignment.assignmentId.trim() ||
+      seenAssignmentIds.has(assignment.assignmentId) ||
+      typeof assignment.creatureInstanceId !== 'string' ||
+      !assignment.creatureInstanceId.trim() ||
+      assignedCreatureIds.has(assignment.creatureInstanceId) ||
+      typeof assignment.stationId !== 'string' ||
+      !assignment.stationId.trim() ||
+      typeof assignment.assignedAt !== 'string' ||
+      !assignment.assignedAt.trim()
+    ) {
+      return false;
+    }
+    const referencedOwned = ownedById.get(assignment.creatureInstanceId);
+    if (!referencedOwned || referencedOwned.assignedStationId !== assignment.stationId) {
+      return false;
+    }
+    seenAssignmentIds.add(assignment.assignmentId);
+    assignedCreatureIds.add(assignment.creatureInstanceId);
+  }
+  if (assignedOwnedCount !== save.stableAssignments.length) {
+    return false;
+  }
+
+  // Validate codex entries across all canonical species and consistency with ownership
+  if (!save.codex || typeof save.codex !== 'object' || Array.isArray(save.codex)) {
+    return false;
+  }
+  const codexKeys = Object.keys(save.codex);
+  if (codexKeys.length !== CREATURE_SPECIES_IDS.length) {
+    return false;
+  }
+
+  let totalCodexCollections = 0;
+  for (const speciesId of CREATURE_SPECIES_IDS) {
+    const entry = save.codex[speciesId];
+    if (
+      !entry ||
+      typeof entry !== 'object' ||
+      entry.creatureId !== speciesId ||
+      typeof entry.name !== 'string' ||
+      !entry.name.trim() ||
+      typeof entry.description !== 'string' ||
+      !entry.description.trim() ||
+      typeof entry.unlocked !== 'boolean' ||
+      !isNonNegativeInteger(entry.timesCollected)
+    ) {
+      return false;
+    }
+    if (entry.unlocked && entry.timesCollected < 1) {
+      return false;
+    }
+    if (!entry.unlocked && entry.timesCollected > 0) {
+      return false;
+    }
+    if (ownedCountBySpecies[speciesId] > 0) {
+      if (!entry.unlocked || entry.timesCollected < ownedCountBySpecies[speciesId]) {
+        return false;
+      }
+    }
+    totalCodexCollections += entry.timesCollected;
+  }
+
+  // Validate progression counters & unlocked crop IDs
   if (
-    !codexEntry ||
-    typeof codexEntry.unlocked !== 'boolean' ||
-    typeof codexEntry.timesCollected !== 'number' ||
-    !Number.isFinite(codexEntry.timesCollected) ||
-    codexEntry.timesCollected < 0
+    !save.progression ||
+    typeof save.progression !== 'object' ||
+    Array.isArray(save.progression) ||
+    !isNonNegativeInteger(save.progression.lifetimeSuccessfulCollections) ||
+    !Array.isArray(save.progression.unlockedCropIds)
+  ) {
+    return false;
+  }
+  if (
+    save.progression.lifetimeSuccessfulCollections < totalCodexCollections ||
+    save.progression.lifetimeSuccessfulCollections < save.ownedCreatures.length
   ) {
     return false;
   }
 
+  const expectedUnlocked = computeUnlockedCropIds(
+    save.progression.lifetimeSuccessfulCollections
+  );
+  const seenUnlocked = new Set<CropId>();
+  for (const cropId of save.progression.unlockedCropIds) {
+    if (!isCropId(cropId) || seenUnlocked.has(cropId)) {
+      return false;
+    }
+    seenUnlocked.add(cropId);
+  }
+  if (seenUnlocked.size !== expectedUnlocked.length) {
+    return false;
+  }
+  for (const expectedId of expectedUnlocked) {
+    if (!seenUnlocked.has(expectedId)) {
+      return false;
+    }
+  }
+
+  // Validate narrative progression
   if (
     !save.narrative ||
     typeof save.narrative.marnieGuidanceCompleted !== 'boolean' ||
@@ -503,7 +1052,7 @@ export function validateSaveCandidate(candidate: unknown): candidate is ChimeraR
   return true;
 }
 
-export function parseStrictV5Save(rawJson: string): ChimeraRanchSaveV5 | null {
+export function parseStrictV6Save(rawJson: string): ChimeraRanchSaveV6 | null {
   try {
     const parsed: unknown = JSON.parse(rawJson);
     if (!validateSaveCandidate(parsed)) {
@@ -515,7 +1064,9 @@ export function parseStrictV5Save(rawJson: string): ChimeraRanchSaveV5 | null {
   }
 }
 
-export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV5 | null {
+export const parseStrictV5Save = parseStrictV6Save;
+
+export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV6 | null {
   try {
     const parsed: unknown = JSON.parse(rawJson);
     if (!parsed || typeof parsed !== 'object') {
@@ -523,23 +1074,21 @@ export function parseAndMigrateSave(rawJson: string): ChimeraRanchSaveV5 | null 
     }
 
     const candidate = parsed as Record<string, unknown>;
-    if (candidate.schemaVersion === 5) {
+    if (candidate.schemaVersion === 6) {
       return validateSaveCandidate(candidate) ? candidate : null;
     }
 
     if (
+      candidate.schemaVersion === 5 ||
       candidate.schemaVersion === 4 ||
       candidate.schemaVersion === 3 ||
       candidate.schemaVersion === 2 ||
       candidate.schemaVersion === 1
     ) {
-      if (candidate.schemaVersion !== 1 && !Array.isArray(candidate.plots)) {
+      if (!Array.isArray(candidate.plots)) {
         return null;
       }
-      if (candidate.schemaVersion === 1 && !Array.isArray(candidate.plots)) {
-        return null;
-      }
-      const migrated = buildMigratedV5(candidate);
+      const migrated = buildMigratedV6(candidate);
       return validateSaveCandidate(migrated) ? migrated : null;
     }
 
@@ -589,17 +1138,17 @@ function safeRemoveStorage(storage: Storage, key: string): void {
 }
 
 function preserveDamagedSnapshot(storage: Storage, rawDamaged: string): void {
-  safeWriteStorage(storage, SAVE_DAMAGED_KEY_V5, rawDamaged);
+  safeWriteStorage(storage, SAVE_DAMAGED_KEY_V6, rawDamaged);
 }
 
 /**
- * Validates, backs up the previous valid v5 primary save, writes the new v5 save,
+ * Validates, backs up the previous valid v6 primary save, writes the new v6 save,
  * and verifies readback parsing. Never discards valid data if validation or storage fails.
  */
-export function persistGameSaveSafe(save: ChimeraRanchSaveV5): PersistSaveResult {
-  const candidate: ChimeraRanchSaveV5 = {
+export function persistGameSaveSafe(save: ChimeraRanchSaveV6): PersistSaveResult {
+  const candidate: ChimeraRanchSaveV6 = {
     ...save,
-    schemaVersion: 5,
+    schemaVersion: 6,
     saveSequence: Math.max(1, Math.floor((save.saveSequence || 0) + 1)),
     updatedAt: new Date().toISOString(),
   };
@@ -637,15 +1186,15 @@ export function persistGameSaveSafe(save: ChimeraRanchSaveV5): PersistSaveResult
   }
 
   // Promote existing valid primary save into the 1-generation backup slot before replacing it.
-  const previousPrimary = safeReadStorage(storage, SAVE_STORAGE_KEY_V5);
+  const previousPrimary = safeReadStorage(storage, SAVE_STORAGE_KEY_V6);
   if (previousPrimary.ok && previousPrimary.value !== null) {
-    const validPrevious = parseStrictV5Save(previousPrimary.value);
+    const validPrevious = parseStrictV6Save(previousPrimary.value);
     if (validPrevious) {
-      safeWriteStorage(storage, SAVE_BACKUP_KEY_V5, previousPrimary.value);
+      safeWriteStorage(storage, SAVE_BACKUP_KEY_V6, previousPrimary.value);
     }
   }
 
-  const wrotePrimary = safeWriteStorage(storage, SAVE_STORAGE_KEY_V5, serialized);
+  const wrotePrimary = safeWriteStorage(storage, SAVE_STORAGE_KEY_V6, serialized);
   if (!wrotePrimary) {
     return {
       ok: false,
@@ -656,7 +1205,7 @@ export function persistGameSaveSafe(save: ChimeraRanchSaveV5): PersistSaveResult
     };
   }
 
-  const verifiedRead = safeReadStorage(storage, SAVE_STORAGE_KEY_V5);
+  const verifiedRead = safeReadStorage(storage, SAVE_STORAGE_KEY_V6);
   if (!verifiedRead.ok || verifiedRead.value === null) {
     return {
       ok: false,
@@ -667,7 +1216,7 @@ export function persistGameSaveSafe(save: ChimeraRanchSaveV5): PersistSaveResult
     };
   }
 
-  const parsedBack = parseStrictV5Save(verifiedRead.value);
+  const parsedBack = parseStrictV6Save(verifiedRead.value);
   if (!parsedBack || parsedBack.saveSequence !== candidate.saveSequence) {
     return {
       ok: false,
@@ -685,21 +1234,27 @@ export function persistGameSaveSafe(save: ChimeraRanchSaveV5): PersistSaveResult
   };
 }
 
-function findRecoverableBackup(storage: Storage): ChimeraRanchSaveV5 | null {
-  const backupRead = safeReadStorage(storage, SAVE_BACKUP_KEY_V5);
+function findRecoverableBackup(storage: Storage): ChimeraRanchSaveV6 | null {
+  const backupRead = safeReadStorage(storage, SAVE_BACKUP_KEY_V6);
   if (backupRead.ok && backupRead.value !== null) {
-    const parsedBackup = parseStrictV5Save(backupRead.value);
+    const parsedBackup = parseStrictV6Save(backupRead.value);
     if (parsedBackup) {
       return parsedBackup;
     }
   }
 
-  // Also check legacy v4 if v5 primary became unreadable before backup existed
-  const legacyV4Read = safeReadStorage(storage, LEGACY_SAVE_STORAGE_KEY_V4);
-  if (legacyV4Read.ok && legacyV4Read.value !== null) {
-    const parsedLegacy = parseAndMigrateSave(legacyV4Read.value);
-    if (parsedLegacy) {
-      return parsedLegacy;
+  const legacyKeysToRecover = [
+    LEGACY_SAVE_STORAGE_KEY_V5,
+    LEGACY_SAVE_BACKUP_KEY_V5,
+    LEGACY_SAVE_STORAGE_KEY_V4,
+  ];
+  for (const key of legacyKeysToRecover) {
+    const legacyRead = safeReadStorage(storage, key);
+    if (legacyRead.ok && legacyRead.value !== null) {
+      const parsedLegacy = parseAndMigrateSave(legacyRead.value);
+      if (parsedLegacy) {
+        return parsedLegacy;
+      }
     }
   }
 
@@ -707,7 +1262,7 @@ function findRecoverableBackup(storage: Storage): ChimeraRanchSaveV5 | null {
 }
 
 /**
- * Distinguishes fresh saves, valid loads, legacy migrations (v1-v4 -> v5),
+ * Distinguishes fresh saves, valid loads, legacy migrations (v1-v5 -> v6),
  * missing/damaged primary saves with valid backup recovery, unreadable saves
  * with no backup, and unavailable browser storage.
  */
@@ -724,7 +1279,7 @@ export function loadGameSaveWithReport(): SaveLoadReport {
     };
   }
 
-  const primaryRead = safeReadStorage(storage, SAVE_STORAGE_KEY_V5);
+  const primaryRead = safeReadStorage(storage, SAVE_STORAGE_KEY_V6);
   if (!primaryRead.ok) {
     return {
       status: 'storage_unavailable',
@@ -736,9 +1291,9 @@ export function loadGameSaveWithReport(): SaveLoadReport {
     };
   }
 
-  // 1. Primary v5 exists
+  // 1. Primary v6 exists
   if (primaryRead.value !== null) {
-    const parsedPrimary = parseStrictV5Save(primaryRead.value);
+    const parsedPrimary = parseStrictV6Save(primaryRead.value);
     if (parsedPrimary) {
       return {
         status: 'loaded',
@@ -749,7 +1304,7 @@ export function loadGameSaveWithReport(): SaveLoadReport {
       };
     }
 
-    // Primary v5 exists but is malformed/unreadable
+    // Primary v6 exists but is malformed/unreadable
     preserveDamagedSnapshot(storage, primaryRead.value);
     const backup = findRecoverableBackup(storage);
     if (backup) {
@@ -773,10 +1328,10 @@ export function loadGameSaveWithReport(): SaveLoadReport {
     };
   }
 
-  // 2. Primary v5 is missing — check dedicated backup before assuming fresh player
-  const backupRead = safeReadStorage(storage, SAVE_BACKUP_KEY_V5);
+  // 2. Primary v6 is missing — check dedicated v6 backup before checking legacy or fresh state
+  const backupRead = safeReadStorage(storage, SAVE_BACKUP_KEY_V6);
   if (backupRead.ok && backupRead.value !== null) {
-    const parsedBackup = parseStrictV5Save(backupRead.value);
+    const parsedBackup = parseStrictV6Save(backupRead.value);
     if (parsedBackup) {
       return {
         status: 'backup_only_available',
@@ -799,8 +1354,9 @@ export function loadGameSaveWithReport(): SaveLoadReport {
     };
   }
 
-  // 3. Check legacy v4 -> v3 -> v2 -> v1 migrations
-  const legacyKeys: Array<{ key: string; version: 4 | 3 | 2 | 1 }> = [
+  // 3. Check legacy v5 -> v4 -> v3 -> v2 -> v1 migrations (preserving original legacy keys untouched)
+  const legacyKeys: Array<{ key: string; version: 5 | 4 | 3 | 2 | 1 }> = [
+    { key: LEGACY_SAVE_STORAGE_KEY_V5, version: 5 },
     { key: LEGACY_SAVE_STORAGE_KEY_V4, version: 4 },
     { key: LEGACY_SAVE_STORAGE_KEY_V3, version: 3 },
     { key: LEGACY_SAVE_STORAGE_KEY_V2, version: 2 },
@@ -823,8 +1379,25 @@ export function loadGameSaveWithReport(): SaveLoadReport {
         };
       }
 
-      // Legacy save existed but was malformed
+      // Legacy save existed but was malformed; preserve both legacy key and damaged snapshot.
       preserveDamagedSnapshot(storage, legacyRead.value);
+      if (legacy.version === 5) {
+        const v5BackupRead = safeReadStorage(storage, LEGACY_SAVE_BACKUP_KEY_V5);
+        if (v5BackupRead.ok && v5BackupRead.value !== null) {
+          const migratedBackup = parseAndMigrateSave(v5BackupRead.value);
+          if (migratedBackup) {
+            return {
+              status: 'recoverable_from_backup',
+              save: migratedBackup,
+              backupSave: migratedBackup,
+              warning: null,
+              recoveryMessage:
+                'Your earlier ranch save could not be read, but a valid local backup was found.',
+            };
+          }
+        }
+      }
+
       return {
         status: 'corrupted_no_backup',
         save: createDefaultSave(),
@@ -837,7 +1410,7 @@ export function loadGameSaveWithReport(): SaveLoadReport {
   }
 
   // 4. Check if a previously preserved damaged marker exists with no active primary/backup
-  const damagedRead = safeReadStorage(storage, SAVE_DAMAGED_KEY_V5);
+  const damagedRead = safeReadStorage(storage, SAVE_DAMAGED_KEY_V6);
   if (damagedRead.ok && damagedRead.value !== null) {
     return {
       status: 'corrupted_no_backup',
@@ -861,12 +1434,12 @@ export function loadGameSaveWithReport(): SaveLoadReport {
   };
 }
 
-export function restoreBackupSave(backup: ChimeraRanchSaveV5): PersistSaveResult {
+export function restoreBackupSave(backup: ChimeraRanchSaveV6): PersistSaveResult {
   const result = persistGameSaveSafe(backup);
   if (result.ok) {
     const storage = getLocalStorageSafe();
     if (storage) {
-      safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V5);
+      safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V6);
     }
   }
   return result;
@@ -875,88 +1448,204 @@ export function restoreBackupSave(backup: ChimeraRanchSaveV5): PersistSaveResult
 export function startNewGameAfterDamage(): PersistSaveResult {
   const storage = getLocalStorageSafe();
   if (storage) {
-    safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V5);
-    safeRemoveStorage(storage, SAVE_BACKUP_KEY_V5);
+    safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V6);
+    safeRemoveStorage(storage, SAVE_BACKUP_KEY_V6);
   }
   const fresh = createDefaultSave();
   return persistGameSaveSafe(fresh);
 }
 
-export function loadGameSave(): ChimeraRanchSaveV5 {
+export function loadGameSave(): ChimeraRanchSaveV6 {
   return loadGameSaveWithReport().save;
 }
 
-export function persistGameSave(save: ChimeraRanchSaveV5): ChimeraRanchSaveV5 {
+export function persistGameSave(save: ChimeraRanchSaveV6): ChimeraRanchSaveV6 {
   return persistGameSaveSafe(save).save;
 }
 
 export function resetGameSaveSafe(): PersistSaveResult {
   const storage = getLocalStorageSafe();
   if (storage) {
-    safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V5);
+    safeRemoveStorage(storage, SAVE_DAMAGED_KEY_V6);
   }
   const fresh = createDefaultSave();
   return persistGameSaveSafe(fresh);
 }
 
-export function resetGameSave(): ChimeraRanchSaveV5 {
+export function resetGameSave(): ChimeraRanchSaveV6 {
   return resetGameSaveSafe().save;
 }
 
-export interface CollectCreatureResult {
-  nextSave: ChimeraRanchSaveV5;
-  creatureName: string;
-  rewardAmount: number;
-  persisted: boolean;
-  warning: string | null;
+export interface AtomicHarvestOptions {
+  allowInMemoryFallback?: boolean;
+  nowIso?: string;
+}
+
+function generateUniqueCreatureInstanceId(
+  existingOwned: OwnedCreatureRecord[],
+  plotId: string
+): string {
+  const existing = new Set(existingOwned.map((o) => o.instanceId));
+  let seq = existingOwned.length + 1;
+  let candidate = `${plotId}-creature-${Date.now()}-${seq}`;
+  while (existing.has(candidate)) {
+    seq += 1;
+    candidate = `${plotId}-creature-${Date.now()}-${seq}`;
+  }
+  return candidate;
 }
 
 /**
- * Atomically collects an emerged, uncollected creature from a plot:
- * - Resets the plot back to 'empty' so it cannot be collected twice.
- * - Awards COLLECTION_REWARD_AMOUNT exactly once.
- * - Appends a persistent CollectedCreatureRecord and updates Codex counts.
+ * Atomic 9-step harvest & creature collection transaction:
+ * 1. Verify plot exists and is ready for collection/harvest ('emerged' & uncollected creature).
+ * 2. Verify the crop and creature species from the data registries.
+ * 3. Create 1 individual owned creature record with a unique instance ID.
+ * 4. Record species discovery in the Codex if not yet unlocked & update counts.
+ * 5. Increment lifetime successful collection count and recalculate crop unlocks.
+ * 6. Award +10 Ranch Resource to ranchResourceBalance & inventory.ranchResource.
+ * 7. Return 1 seed of the harvested crop to inventory.seeds.
+ * 8. Reset the plot back to 'empty'.
+ * 9. Commit and verify the save atomically (no partial writes or duplicate rewards).
  */
-export function collectCreatureFromSave(
-  save: ChimeraRanchSaveV5,
-  plotId: string
-): CollectCreatureResult | null {
+export function executeAtomicHarvestTransaction(
+  save: ChimeraRanchSaveV6,
+  plotId: string,
+  options: AtomicHarvestOptions = {}
+): AtomicHarvestResult {
   const target = save.plots.find((plot) => plot.id === plotId);
+  if (!target) {
+    return {
+      ok: false,
+      nextSave: save,
+      ownedCreature: null,
+      returnedSeedCropId: null,
+      returnedSeedAmount: 0,
+      newlyUnlockedSpecies: false,
+      newlyUnlockedCropIds: [],
+      rewardAmount: 0,
+      persisted: false,
+      warning: null,
+      errorReason: 'plot_not_found',
+    };
+  }
+
   if (
-    !target ||
     target.status !== 'emerged' ||
     !target.creature ||
     target.creature.collected !== false
   ) {
-    return null;
+    return {
+      ok: false,
+      nextSave: save,
+      ownedCreature: null,
+      returnedSeedCropId: null,
+      returnedSeedAmount: 0,
+      newlyUnlockedSpecies: false,
+      newlyUnlockedCropIds: [],
+      rewardAmount: 0,
+      persisted: false,
+      warning: null,
+      errorReason: 'plot_not_ready',
+    };
   }
 
-  const nowIso = new Date().toISOString();
-  const creature = target.creature;
-  const currentEntry = save.codex[creature.creatureId];
+  const speciesId = normalizeCreatureSpeciesId(target.creature.creatureId);
+  if (!speciesId) {
+    return {
+      ok: false,
+      nextSave: save,
+      ownedCreature: null,
+      returnedSeedCropId: null,
+      returnedSeedAmount: 0,
+      newlyUnlockedSpecies: false,
+      newlyUnlockedCropIds: [],
+      rewardAmount: 0,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_crop_or_creature',
+    };
+  }
 
-  const record: CollectedCreatureRecord = {
-    recordId: `${plotId}-${Date.now()}-${save.collectedCreatures.length + 1}`,
-    creatureId: creature.creatureId,
-    name: creature.name,
+  const speciesDef = CREATURE_SPECIES_REGISTRY[speciesId];
+  const cropDef = getCropDefinition(speciesDef.sourceCropId);
+  if (cropDef.creatureSpeciesId !== speciesDef.id) {
+    return {
+      ok: false,
+      nextSave: save,
+      ownedCreature: null,
+      returnedSeedCropId: null,
+      returnedSeedAmount: 0,
+      newlyUnlockedSpecies: false,
+      newlyUnlockedCropIds: [],
+      rewardAmount: 0,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_crop_or_creature',
+    };
+  }
+
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const instanceId = generateUniqueCreatureInstanceId(save.ownedCreatures, plotId);
+
+  const ownedCreature: OwnedCreatureRecord = {
+    instanceId,
+    speciesId: speciesDef.id,
+    name: target.creature.name,
+    sourcePlotId: plotId,
+    collectedAt: nowIso,
+    assignedStationId: null,
+  };
+
+  const legacyRecord: CollectedCreatureRecord = {
+    recordId: instanceId,
+    creatureId: speciesDef.id,
+    name: target.creature.name,
     sourcePlotId: plotId,
     rewardAmount: COLLECTION_REWARD_AMOUNT,
     collectedAt: nowIso,
   };
 
-  const persistResult = persistGameSaveSafe({
+  const prevCodexEntry = save.codex[speciesDef.id];
+  const newlyUnlockedSpecies = !prevCodexEntry.unlocked;
+
+  const nextLifetimeCollections = save.progression.lifetimeSuccessfulCollections + 1;
+  const previousUnlockedSet = new Set(save.progression.unlockedCropIds);
+  const nextUnlockedCropIds = computeUnlockedCropIds(nextLifetimeCollections);
+  const newlyUnlockedCropIds = nextUnlockedCropIds.filter(
+    (id) => !previousUnlockedSet.has(id)
+  );
+
+  const nextBalance = save.ranchResourceBalance + COLLECTION_REWARD_AMOUNT;
+  const returnedSeedCropId = cropDef.id;
+  const returnedSeedAmount = 1;
+
+  const candidate: ChimeraRanchSaveV6 = {
     ...save,
-    ranchResourceBalance: save.ranchResourceBalance + COLLECTION_REWARD_AMOUNT,
-    collectedCreatures: [...save.collectedCreatures, record],
+    ranchResourceBalance: nextBalance,
+    inventory: {
+      ...save.inventory,
+      seeds: {
+        ...save.inventory.seeds,
+        [returnedSeedCropId]:
+          (save.inventory.seeds[returnedSeedCropId] ?? 0) + returnedSeedAmount,
+      },
+      ranchResource: nextBalance,
+    },
+    collectedCreatures: [...save.collectedCreatures, legacyRecord],
+    ownedCreatures: [...save.ownedCreatures, ownedCreature],
     codex: {
       ...save.codex,
-      [creature.creatureId]: {
-        ...currentEntry,
+      [speciesDef.id]: {
+        ...prevCodexEntry,
         unlocked: true,
-        timesCollected: currentEntry.timesCollected + 1,
-        firstCollectedAt: currentEntry.firstCollectedAt ?? nowIso,
+        timesCollected: prevCodexEntry.timesCollected + 1,
+        firstCollectedAt: prevCodexEntry.firstCollectedAt ?? nowIso,
         lastCollectedAt: nowIso,
       },
+    },
+    progression: {
+      lifetimeSuccessfulCollections: nextLifetimeCollections,
+      unlockedCropIds: nextUnlockedCropIds,
     },
     plots: save.plots.map((plot) =>
       plot.id === plotId
@@ -968,21 +1657,198 @@ export function collectCreatureFromSave(
           }
         : plot
     ),
-  });
+  };
+
+  const persistResult = persistGameSaveSafe(candidate);
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return {
+      ok: false,
+      nextSave: save,
+      ownedCreature: null,
+      returnedSeedCropId: null,
+      returnedSeedAmount: 0,
+      newlyUnlockedSpecies: false,
+      newlyUnlockedCropIds: [],
+      rewardAmount: 0,
+      persisted: false,
+      warning: persistResult.warning,
+      errorReason: 'persistence_failed',
+    };
+  }
 
   return {
+    ok: true,
     nextSave: persistResult.save,
-    creatureName: creature.name,
+    ownedCreature,
+    returnedSeedCropId,
+    returnedSeedAmount,
+    newlyUnlockedSpecies,
+    newlyUnlockedCropIds,
     rewardAmount: COLLECTION_REWARD_AMOUNT,
     persisted: persistResult.ok,
     warning: persistResult.warning,
   };
 }
 
-export function getNarrativeStatus(save: ChimeraRanchSaveV5): NarrativeStatus {
+export interface CollectCreatureResult {
+  nextSave: ChimeraRanchSaveV6;
+  creatureName: string;
+  rewardAmount: number;
+  persisted: boolean;
+  warning: string | null;
+}
+
+/**
+ * Version 1.0.0 UI-facing collection entrypoint preserved for full compatibility.
+ * Delegates to the atomic harvest transaction with in-memory private-browsing fallback.
+ */
+export function collectCreatureFromSave(
+  save: ChimeraRanchSaveV6,
+  plotId: string
+): CollectCreatureResult | null {
+  const result = executeAtomicHarvestTransaction(save, plotId, {
+    allowInMemoryFallback: true,
+  });
+  if (!result.ok || !result.ownedCreature) {
+    return null;
+  }
+
+  return {
+    nextSave: result.nextSave,
+    creatureName: result.ownedCreature.name,
+    rewardAmount: result.rewardAmount,
+    persisted: result.persisted,
+    warning: result.warning,
+  };
+}
+
+/**
+ * Stable assignment helper (data layer only):
+ * Enforces single simultaneous assignment per creature and preserves ownership when unassigned.
+ */
+export function assignOwnedCreatureToStation(
+  save: ChimeraRanchSaveV6,
+  creatureInstanceId: string,
+  stationId: string
+): PersistSaveResult | null {
+  const trimmedStation = stationId.trim();
+  if (!trimmedStation) return null;
+
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned) return null;
+
+  // Prevent simultaneous double-assignment
+  if (
+    targetOwned.assignedStationId !== null ||
+    save.stableAssignments.some((a) => a.creatureInstanceId === creatureInstanceId)
+  ) {
+    return null;
+  }
+
+  const assignment: StableAssignmentRecord = {
+    assignmentId: `assign-${creatureInstanceId}-${Date.now()}`,
+    creatureInstanceId,
+    stationId: trimmedStation,
+    assignedAt: new Date().toISOString(),
+  };
+
+  return persistGameSaveSafe({
+    ...save,
+    ownedCreatures: save.ownedCreatures.map((creature) =>
+      creature.instanceId === creatureInstanceId
+        ? { ...creature, assignedStationId: trimmedStation }
+        : creature
+    ),
+    stableAssignments: [...save.stableAssignments, assignment],
+  });
+}
+
+export function unassignOwnedCreatureFromStation(
+  save: ChimeraRanchSaveV6,
+  creatureInstanceId: string
+): PersistSaveResult | null {
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned || targetOwned.assignedStationId === null) {
+    return null;
+  }
+
+  return persistGameSaveSafe({
+    ...save,
+    ownedCreatures: save.ownedCreatures.map((creature) =>
+      creature.instanceId === creatureInstanceId
+        ? { ...creature, assignedStationId: null }
+        : creature
+    ),
+    stableAssignments: save.stableAssignments.filter(
+      (assignment) => assignment.creatureInstanceId !== creatureInstanceId
+    ),
+  });
+}
+
+export function adjustSeedCountInSave(
+  save: ChimeraRanchSaveV6,
+  cropId: CropId,
+  delta: number
+): PersistSaveResult | null {
+  if (!isCropId(cropId) || !Number.isInteger(delta)) {
+    return null;
+  }
+  const current = save.inventory.seeds[cropId] ?? 0;
+  const next = current + delta;
+  if (next < 0) {
+    return null;
+  }
+  return persistGameSaveSafe({
+    ...save,
+    inventory: {
+      ...save.inventory,
+      seeds: {
+        ...save.inventory.seeds,
+        [cropId]: next,
+      },
+    },
+  });
+}
+
+export function adjustMaterialCountInSave(
+  save: ChimeraRanchSaveV6,
+  materialId: string,
+  delta: number
+): PersistSaveResult | null {
+  const trimmed = materialId.trim();
+  if (!trimmed || !Number.isInteger(delta)) {
+    return null;
+  }
+  const current = save.inventory.materials[trimmed] ?? 0;
+  const next = current + delta;
+  if (next < 0) {
+    return null;
+  }
+  const nextMaterials = { ...save.inventory.materials };
+  if (next === 0) {
+    delete nextMaterials[trimmed];
+  } else {
+    nextMaterials[trimmed] = next;
+  }
+  return persistGameSaveSafe({
+    ...save,
+    inventory: {
+      ...save.inventory,
+      materials: nextMaterials,
+    },
+  });
+}
+
+export function getNarrativeStatus(save: ChimeraRanchSaveV6): NarrativeStatus {
   const firstCreatureCollected =
+    save.progression.lifetimeSuccessfulCollections > 0 ||
     save.collectedCreatures.length > 0 ||
-    save.codex.unidentified_convergence_creature.timesCollected > 0;
+    save.ownedCreatures.length > 0 ||
+    save.codex.convergence_creature.timesCollected > 0;
   const marnieGuidanceCompleted = save.narrative.marnieGuidanceCompleted;
   const openingGuidancePending = !marnieGuidanceCompleted;
   const rheaContactCompleted =
@@ -1013,7 +1879,7 @@ export function getNarrativeStatus(save: ChimeraRanchSaveV5): NarrativeStatus {
   };
 }
 
-export function completeMarnieGuidanceSafe(save: ChimeraRanchSaveV5): PersistSaveResult {
+export function completeMarnieGuidanceSafe(save: ChimeraRanchSaveV6): PersistSaveResult {
   if (save.narrative.marnieGuidanceCompleted) {
     return { ok: true, save, warning: null };
   }
@@ -1026,12 +1892,12 @@ export function completeMarnieGuidanceSafe(save: ChimeraRanchSaveV5): PersistSav
   });
 }
 
-export function completeMarnieGuidanceInSave(save: ChimeraRanchSaveV5): ChimeraRanchSaveV5 {
+export function completeMarnieGuidanceInSave(save: ChimeraRanchSaveV6): ChimeraRanchSaveV6 {
   return completeMarnieGuidanceSafe(save).save;
 }
 
 export function completeRheaContactSafe(
-  save: ChimeraRanchSaveV5
+  save: ChimeraRanchSaveV6
 ): PersistSaveResult | null {
   const status = getNarrativeStatus(save);
   if (!status.firstCreatureCollected || !status.marnieGuidanceCompleted) {
@@ -1050,8 +1916,8 @@ export function completeRheaContactSafe(
 }
 
 export function completeRheaContactInSave(
-  save: ChimeraRanchSaveV5
-): ChimeraRanchSaveV5 | null {
+  save: ChimeraRanchSaveV6
+): ChimeraRanchSaveV6 | null {
   const result = completeRheaContactSafe(save);
   return result ? result.save : null;
 }

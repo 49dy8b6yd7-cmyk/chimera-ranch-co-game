@@ -11,6 +11,7 @@ import {
   completeRheaContactSafe,
   createDefaultEmergedCreature,
   getNarrativeStatus,
+  getStarterCodexEntry,
   loadGameSaveWithReport,
   persistGameSaveSafe,
   resetGameSaveSafe,
@@ -30,7 +31,7 @@ import {
   playRheaContactSound,
 } from './audio/tapFeedback';
 import type {
-  ChimeraRanchSaveV5,
+  ChimeraRanchSaveV6,
   CropGrowthStage,
   NarrativeSpeakerId,
   PersistSaveResult,
@@ -46,7 +47,7 @@ interface ActiveDialogueState {
   lineIndex: number;
 }
 
-function getInitialDialogueState(save: ChimeraRanchSaveV5): ActiveDialogueState | null {
+function getInitialDialogueState(save: ChimeraRanchSaveV6): ActiveDialogueState | null {
   const status = getNarrativeStatus(save);
   if (status.openingGuidancePending) {
     return { speakerId: 'marnie', lineIndex: 0 };
@@ -67,7 +68,7 @@ function needsRecoveryPrompt(report: SaveLoadReport): boolean {
 
 export function App() {
   const [initialReport] = useState<SaveLoadReport>(() => loadGameSaveWithReport());
-  const [saveState, setSaveState] = useState<ChimeraRanchSaveV5>(() => initialReport.save);
+  const [saveState, setSaveState] = useState<ChimeraRanchSaveV6>(() => initialReport.save);
   const [recoveryReport, setRecoveryReport] = useState<SaveLoadReport | null>(() =>
     needsRecoveryPrompt(initialReport) ? initialReport : null
   );
@@ -80,13 +81,13 @@ export function App() {
     needsRecoveryPrompt(initialReport) ? null : getInitialDialogueState(initialReport.save)
   );
 
-  const latestSaveRef = useRef<ChimeraRanchSaveV5>(saveState);
+  const latestSaveRef = useRef<ChimeraRanchSaveV6>(saveState);
   const resetTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const rheaTimerRef = useRef<number | null>(null);
   const revealTimersRef = useRef<Map<string, number>>(new Map());
 
-  const applyPersistResult = useCallback((result: PersistSaveResult): ChimeraRanchSaveV5 => {
+  const applyPersistResult = useCallback((result: PersistSaveResult): ChimeraRanchSaveV6 => {
     latestSaveRef.current = result.save;
     setSaveState(result.save);
     setSaveWarning(result.warning);
@@ -94,7 +95,7 @@ export function App() {
   }, []);
 
   const commitVerifiedSave = useCallback(
-    (nextCandidate: ChimeraRanchSaveV5): ChimeraRanchSaveV5 => {
+    (nextCandidate: ChimeraRanchSaveV6): ChimeraRanchSaveV6 => {
       const result = persistGameSaveSafe(nextCandidate);
       return applyPersistResult(result);
     },
@@ -517,7 +518,7 @@ export function App() {
         selectedPlot={selectedPlot}
         plots={saveState.plots}
         ranchResourceBalance={saveState.ranchResourceBalance}
-        codexEntry={saveState.codex.unidentified_convergence_creature}
+        codexEntry={getStarterCodexEntry(saveState)}
         narrativeStatus={narrativeStatus}
         isDialogueActive={activeSequence !== null || recoveryReport !== null}
         collectionNotice={collectionNotice}
@@ -549,7 +550,7 @@ export function App() {
 
       <CodexModal
         isOpen={isCodexOpen}
-        entry={saveState.codex.unidentified_convergence_creature}
+        entry={getStarterCodexEntry(saveState)}
         onClose={handleCloseCodex}
       />
 

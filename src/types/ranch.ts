@@ -1,16 +1,63 @@
 export type PlotStatus = 'empty' | 'prepared' | 'planted' | 'growing' | 'emerged';
 
-export type CropId = 'convergence_sprout';
+export type CropId =
+  | 'convergence_sprout'
+  | 'mandrake_root'
+  | 'hearthgrain'
+  | 'cinderbud';
 
 export type CropGrowthStage = 1 | 2 | 3;
+
+export interface CropStageMetadata {
+  stage: CropGrowthStage;
+  label: string;
+  presentationKey: string;
+}
+
+export type CreatureSpeciesId =
+  | 'convergence_creature'
+  | 'mandrake_grunt'
+  | 'domovoi_caretaker'
+  | 'imp_sprout';
+
+export type LegacyCreatureId = 'unidentified_convergence_creature';
+
+export type CreatureId = CreatureSpeciesId | LegacyCreatureId;
+
+export interface CropDefinition {
+  id: CropId;
+  name: string;
+  creatureSpeciesId: CreatureSpeciesId;
+  unlockRequirementCollections: number;
+  stages: readonly [CropStageMetadata, CropStageMetadata, CropStageMetadata];
+  description: string;
+  seedLabel: string;
+  presentation: {
+    palettePrimary: string;
+    paletteAccent: string;
+    visualVariant: string;
+  };
+}
+
+export interface CreatureSpeciesDefinition {
+  id: CreatureSpeciesId;
+  name: string;
+  legacyIds: readonly LegacyCreatureId[];
+  sourceCropId: CropId;
+  description: string;
+  stableAffinity: string;
+  presentation: {
+    palettePrimary: string;
+    paletteAccent: string;
+    visualVariant: string;
+  };
+}
 
 export interface PlantedCrop {
   cropId: CropId;
   name: string;
   stage: CropGrowthStage;
 }
-
-export type CreatureId = 'unidentified_convergence_creature';
 
 export interface EmergedCreature {
   creatureId: CreatureId;
@@ -26,6 +73,33 @@ export interface CollectedCreatureRecord {
   sourcePlotId: string;
   rewardAmount: number;
   collectedAt: string;
+}
+
+export interface OwnedCreatureRecord {
+  instanceId: string;
+  speciesId: CreatureSpeciesId;
+  name: string;
+  sourcePlotId: string;
+  collectedAt: string;
+  assignedStationId: string | null;
+}
+
+export interface StableAssignmentRecord {
+  assignmentId: string;
+  creatureInstanceId: string;
+  stationId: string;
+  assignedAt: string;
+}
+
+export interface InventoryState {
+  seeds: Record<CropId, number>;
+  materials: Record<string, number>;
+  ranchResource: number;
+}
+
+export interface ProgressionState {
+  lifetimeSuccessfulCollections: number;
+  unlockedCropIds: CropId[];
 }
 
 export interface CodexCreatureEntry {
@@ -74,21 +148,25 @@ export interface NarrativeStatus {
   stage: NarrativeStage;
 }
 
-export interface ChimeraRanchSaveV5 {
-  schemaVersion: 5;
+export interface ChimeraRanchSaveV6 {
+  schemaVersion: 6;
   saveSequence: number;
   ranchName: string;
   selectedPlotId: string | null;
   plots: RanchPlot[];
   ranchResourceBalance: number;
+  inventory: InventoryState;
   collectedCreatures: CollectedCreatureRecord[];
-  codex: Record<CreatureId, CodexCreatureEntry>;
+  ownedCreatures: OwnedCreatureRecord[];
+  stableAssignments: StableAssignmentRecord[];
+  codex: Record<CreatureSpeciesId, CodexCreatureEntry>;
+  progression: ProgressionState;
   narrative: NarrativeProgress;
   audioEnabled: boolean;
   updatedAt: string;
 }
 
-export type ChimeraRanchSave = ChimeraRanchSaveV5;
+export type ChimeraRanchSave = ChimeraRanchSaveV6;
 
 export type SaveLoadStatus =
   | 'fresh'
@@ -101,16 +179,34 @@ export type SaveLoadStatus =
 
 export interface PersistSaveResult {
   ok: boolean;
-  save: ChimeraRanchSaveV5;
+  save: ChimeraRanchSaveV6;
   warning: string | null;
   errorReason?: 'validation_failed' | 'storage_write_failed' | 'verification_failed';
 }
 
 export interface SaveLoadReport {
   status: SaveLoadStatus;
-  save: ChimeraRanchSaveV5;
-  backupSave: ChimeraRanchSaveV5 | null;
+  save: ChimeraRanchSaveV6;
+  backupSave: ChimeraRanchSaveV6 | null;
   warning: string | null;
   recoveryMessage: string | null;
-  migratedFromVersion?: 1 | 2 | 3 | 4;
+  migratedFromVersion?: 1 | 2 | 3 | 4 | 5;
+}
+
+export interface AtomicHarvestResult {
+  ok: boolean;
+  nextSave: ChimeraRanchSaveV6;
+  ownedCreature: OwnedCreatureRecord | null;
+  returnedSeedCropId: CropId | null;
+  returnedSeedAmount: number;
+  newlyUnlockedSpecies: boolean;
+  newlyUnlockedCropIds: CropId[];
+  rewardAmount: number;
+  persisted: boolean;
+  warning: string | null;
+  errorReason?:
+    | 'plot_not_found'
+    | 'plot_not_ready'
+    | 'invalid_crop_or_creature'
+    | 'persistence_failed';
 }
