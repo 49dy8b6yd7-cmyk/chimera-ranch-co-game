@@ -577,3 +577,70 @@ export interface CreatureNicknameResult {
   name?: string;
 }
 
+export type BuildingId =
+  | 'south_plot_expansion'
+  | 'grooming_post'
+  | 'rainwater_cistern'
+  | 'tinker_shed';
+
+export interface BuildingMaterialRequirement {
+  materialId: MaterialId;
+  quantity: number;
+}
+
+export interface BuildingDefinition {
+  id: BuildingId;
+  name: string;
+  unlockRequirementCollections: number;
+  ranchResourceCost: number;
+  materialCosts: readonly BuildingMaterialRequirement[];
+  benefitSummary: string;
+  description: string;
+  presentation: {
+    palettePrimary: string;
+    paletteAccent: string;
+    iconKey: string;
+  };
+}
+
+export interface OwnedBuildingRecord {
+  buildingId: BuildingId;
+  builtAt: string;
+}
+
+export interface ChimeraRanchSaveV9 {
+  schemaVersion: 9;
+  saveSequence: number;
+  ranchName: string;
+  selectedPlotId: string | null;
+  plots: RanchPlot[];
+  ranchResourceBalance: number;
+  inventory: InventoryState;
+  collectedCreatures: CollectedCreatureRecord[];
+  ownedCreatures: OwnedCreatureRecordV8[];
+  stableAssignments: StableAssignmentRecordV8[];
+  buildings: OwnedBuildingRecord[];
+  codex: Record<CreatureSpeciesId, CodexCreatureEntry>;
+  progression: ProgressionState;
+  narrative: NarrativeProgress;
+  careBatch?: HarvestCareBatchState;
+  audioEnabled: boolean;
+  updatedAt: string;
+}
+
+export interface PersistSaveResultV9 {
+  ok: boolean;
+  save: ChimeraRanchSaveV9;
+  warning: string | null;
+  errorReason?: 'validation_failed' | 'storage_write_failed' | 'verification_failed';
+}
+
+export interface SaveLoadReportV9 {
+  status: SaveLoadStatus;
+  save: ChimeraRanchSaveV9;
+  backupSave: ChimeraRanchSaveV9 | null;
+  warning: string | null;
+  recoveryMessage: string | null;
+  migratedFromVersion?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+}
+

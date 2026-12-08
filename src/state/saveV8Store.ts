@@ -198,7 +198,7 @@ function validateCareBatchMemberArray(
   return true;
 }
 
-function validateCareBatchCandidate(
+export function validateCareBatchCandidate(
   candidate: unknown,
   plots: RanchPlot[],
   plotIds: Set<string>
