@@ -272,3 +272,15 @@ export interface InventorySnapshot {
   totalOwnedCreatures: number;
   resources: InventoryResourceSummary;
 }
+
+export interface StableSnapshot {
+  creatures: InventoryCreatureEntry[];
+  assignedCreatures: InventoryCreatureEntry[];
+  unassignedCreatures: InventoryCreatureEntry[];
+  totalOwnedCount: number;
+  assignedCount: number;
+  unassignedCount: number;
+  canonicalStationId: string;
+  canonicalStationLabel: string;
+  capacityLimit: null;
+}

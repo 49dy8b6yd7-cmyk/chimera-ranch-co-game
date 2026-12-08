@@ -38,6 +38,7 @@ import type {
   RanchPlot,
   SaveLoadReport,
   StableAssignmentRecord,
+  StableSnapshot,
 } from '../types/ranch';
 
 /**
@@ -73,6 +74,9 @@ export const FIRST_CREATURE_DESCRIPTION =
 
 export const RANCH_RESOURCE_NAME = 'Ranch Resource';
 export const COLLECTION_REWARD_AMOUNT = 10;
+
+export const CANONICAL_STABLE_STATION_ID = 'ranch_stable';
+export const CANONICAL_STABLE_STATION_LABEL = 'Ranch Stable';
 
 export const NEXT_OBJECTIVE_TITLE = 'Objective: Keep the Ranch Running';
 export const NEXT_OBJECTIVE_DESCRIPTION =
@@ -2370,5 +2374,43 @@ export function getInventorySnapshot(save: ChimeraRanchSaveV7): InventorySnapsho
       balance: isSynchronized ? authoritativeBalance : Math.max(0, Math.min(authoritativeBalance, inventoryBalance) || authoritativeBalance),
       isSynchronized,
     },
+  };
+}
+
+export function formatStationDisplayName(stationId: string | null): string {
+  if (!stationId || !stationId.trim()) {
+    return 'Unassigned';
+  }
+  const trimmed = stationId.trim();
+  if (trimmed === CANONICAL_STABLE_STATION_ID) {
+    return CANONICAL_STABLE_STATION_LABEL;
+  }
+  return trimmed
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
+export function getStableSnapshot(save: ChimeraRanchSaveV7): StableSnapshot {
+  const inventorySnapshot = getInventorySnapshot(save);
+  const creatures = inventorySnapshot.creatures;
+  const assignedCreatures = creatures.filter(
+    (creature) => creature.assignedStationId !== null
+  );
+  const unassignedCreatures = creatures.filter(
+    (creature) => creature.assignedStationId === null
+  );
+
+  return {
+    creatures,
+    assignedCreatures,
+    unassignedCreatures,
+    totalOwnedCount: creatures.length,
+    assignedCount: assignedCreatures.length,
+    unassignedCount: unassignedCreatures.length,
+    canonicalStationId: CANONICAL_STABLE_STATION_ID,
+    canonicalStationLabel: CANONICAL_STABLE_STATION_LABEL,
+    capacityLimit: null,
   };
 }

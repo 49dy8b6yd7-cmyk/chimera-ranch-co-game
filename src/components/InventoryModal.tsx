@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Backpack, Lock, PackageOpen, Sprout, X } from 'lucide-react';
 import type { ChimeraRanchSaveV7 } from '../types/ranch';
-import { getInventorySnapshot } from '../state/saveStore';
+import { formatStationDisplayName, getInventorySnapshot } from '../state/saveStore';
 import { CreatureVisual } from './CreatureVisual';
 
 type InventoryCategoryFilter = 'all' | 'seeds' | 'materials' | 'creatures' | 'resources';
@@ -327,7 +327,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           <span aria-hidden="true"> · </span>
                           <span>
                             {creature.assignedStationId
-                              ? `Assigned: ${creature.assignedStationId}`
+                              ? `Assigned: ${formatStationDisplayName(creature.assignedStationId)}`
                               : 'Unassigned'}
                           </span>
                         </p>

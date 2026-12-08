@@ -11,6 +11,8 @@ import {
   Sunrise,
   BookOpen,
   Backpack,
+  HeartHandshake,
+  Home,
   Compass,
   AlertTriangle,
   Download,
@@ -50,6 +52,8 @@ interface HudOverlayProps {
   seeds: Record<CropId, number>;
   progression: ProgressionState;
   codex: Record<CreatureSpeciesId, CodexCreatureEntry>;
+  ownedCreatureCount: number;
+  assignedCreatureCount: number;
   narrativeStatus: NarrativeStatus;
   isDialogueActive: boolean;
   collectionNotice: CollectionNotice | null;
@@ -60,6 +64,8 @@ interface HudOverlayProps {
   onDeselectPlot: () => void;
   onResetSave: () => void;
   onOpenInventory: () => void;
+  onOpenCollection: () => void;
+  onOpenStable: () => void;
   onOpenCodex: () => void;
   onOpenRheaContact: () => void;
   onDismissNotice: () => void;
@@ -122,6 +128,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   seeds,
   progression,
   codex,
+  ownedCreatureCount,
+  assignedCreatureCount,
   narrativeStatus,
   isDialogueActive,
   collectionNotice,
@@ -132,6 +140,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onDeselectPlot,
   onResetSave,
   onOpenInventory,
+  onOpenCollection,
+  onOpenStable,
   onOpenCodex,
   onOpenRheaContact,
   onDismissNotice,
@@ -312,6 +322,33 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </span>
               </button>
             </div>
+          </div>
+
+          {/* Temporary Stage 4 Access: Creature Collection & Stable */}
+          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#271D19]/12">
+            <button
+              type="button"
+              onClick={onOpenCollection}
+              aria-label="Open Creature Collection"
+              className="min-h-[44px] px-2.5 rounded-xl bg-[#D7EFE1]/85 border-2 border-[#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#C6E8D4] active:scale-95 transition-transform whitespace-nowrap inline-flex items-center justify-center gap-1.5 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+            >
+              <HeartHandshake className="h-4 w-4 shrink-0" />
+              <span>Collection</span>
+              <span aria-hidden="true">·</span>
+              <span>{ownedCreatureCount}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenStable}
+              aria-label="Open Ranch Stable"
+              className="min-h-[44px] px-2.5 rounded-xl bg-[#FFD15C]/80 border-2 border-[#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#F7C548] active:scale-95 transition-transform whitespace-nowrap inline-flex items-center justify-center gap-1.5 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+            >
+              <Home className="h-4 w-4 shrink-0" />
+              <span>Stable</span>
+              <span aria-hidden="true">·</span>
+              <span>{assignedCreatureCount}</span>
+            </button>
           </div>
 
           {/* Row 3A: Gated Rhea Regulatory Contact Prompt (when available & dialogue closed) */}

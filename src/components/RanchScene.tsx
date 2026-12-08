@@ -85,7 +85,7 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
 
   return (
     <div
-      className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden pt-32 pb-36 sm:pt-28 sm:pb-32 px-2"
+      className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden pt-40 pb-36 sm:pt-36 sm:pb-32 px-2"
       onClick={onClearSelection}
     >
       {/* Atmospheric sky-to-meadow backdrop filling any aspect ratio */}
