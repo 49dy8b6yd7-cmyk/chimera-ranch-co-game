@@ -1,7 +1,9 @@
 import React from 'react';
 import type { RanchPlot } from '../types/ranch';
-import { ConvergenceSprout } from './ConvergenceSprout';
-import { ConvergenceCreature } from './ConvergenceCreature';
+import { getCropDefinition } from '../data/crops';
+import { getCreatureSpeciesDefinition } from '../data/creatures';
+import { CropVisual } from './CropVisual';
+import { CreatureVisual } from './CreatureVisual';
 
 interface RanchSceneProps {
   plots: RanchPlot[];
@@ -44,12 +46,14 @@ function getPlotAccessibleSummary(plot: RanchPlot): string {
     return `${plot.creature.name}, newly emerged, not yet collected`;
   }
   if (plot.crop) {
+    const def = getCropDefinition(plot.crop.cropId);
+    const stageMeta = def.stages[plot.crop.stage - 1];
     const stageLabel =
       plot.crop.stage === 1
-        ? 'newly planted seedling, stage 1 of 3'
+        ? `newly planted ${stageMeta.label.toLowerCase()}, stage 1 of 3`
         : plot.crop.stage === 2
-        ? 'developing sprout, stage 2 of 3'
-        : 'mature crop ready for emergence, stage 3 of 3';
+        ? `developing ${stageMeta.label.toLowerCase()}, stage 2 of 3`
+        : `mature ${stageMeta.label.toLowerCase()} ready to harvest, stage 3 of 3`;
     return `${plot.crop.name}, ${stageLabel}`;
   }
   return plot.status;
@@ -482,18 +486,52 @@ export const RanchScene: React.FC<RanchSceneProps> = ({
                   )}
 
                   {/* Crop -> Creature Emergence Visual Transition */}
-                  {isRevealing && (
+                  {isRevealing && plot.creature && (
                     <g className="sprout-revealing" pointerEvents="none">
-                      <ConvergenceSprout cx={cx} cy={cy - 2} stage={3} />
+                      <CropVisual
+                        cropId={
+                          getCreatureSpeciesDefinition(plot.creature.creatureId)
+                            .sourceCropId
+                        }
+                        cx={cx}
+                        cy={cy - 2}
+                        stage={3}
+                      />
                     </g>
                   )}
 
                   {!isEmerged && plot.crop && (
-                    <ConvergenceSprout cx={cx} cy={cy - 2} stage={plot.crop.stage} />
+                    <>
+                      <CropVisual
+                        cropId={plot.crop.cropId}
+                        cx={cx}
+                        cy={cy - 2}
+                        stage={plot.crop.stage}
+                      />
+                      {isMatureCrop && (
+                        <g
+                          transform={`translate(${cx + 34}, ${cy - 22})`}
+                          pointerEvents="none"
+                        >
+                          <path
+                            d="M 0 -7 L 2 -2 L 7 0 L 2 2 L 0 7 L -2 2 L -7 0 L -2 -2 Z"
+                            fill="#FFE27A"
+                            stroke="#271D19"
+                            strokeWidth="1.6"
+                            strokeLinejoin="round"
+                          />
+                        </g>
+                      )}
+                    </>
                   )}
 
-                  {isEmerged && (
-                    <ConvergenceCreature cx={cx} cy={cy - 2} isRevealing={isRevealing} />
+                  {isEmerged && plot.creature && (
+                    <CreatureVisual
+                      creatureId={plot.creature.creatureId}
+                      cx={cx}
+                      cy={cy - 2}
+                      isRevealing={isRevealing}
+                    />
                   )}
 
                   {/* Plot Number Marker Badge on Front Corner */}

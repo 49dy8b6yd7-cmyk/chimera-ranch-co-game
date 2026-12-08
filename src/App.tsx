@@ -5,19 +5,21 @@ import { CodexModal } from './components/CodexModal';
 import { DialogueBox } from './components/DialogueBox';
 import { SaveRecoveryModal } from './components/SaveRecoveryModal';
 import { getDialogueSequence } from './data/narrativeDialogues';
+import { getCropDefinition } from './data/crops';
 import {
+  advancePlotGrowthInSave,
   collectCreatureFromSave,
   completeMarnieGuidanceSafe,
   completeRheaContactSafe,
-  createDefaultEmergedCreature,
   getNarrativeStatus,
-  getStarterCodexEntry,
   loadGameSaveWithReport,
   persistGameSaveSafe,
+  plantCropInSave,
+  preparePlotInSave,
   resetGameSaveSafe,
   restoreBackupSave,
-  STARTER_CROP_NAME,
   startNewGameAfterDamage,
+  triggerPlotEmergenceInSave,
 } from './state/saveStore';
 import {
   playAdvanceGrowthSound,
@@ -31,15 +33,15 @@ import {
   playRheaContactSound,
 } from './audio/tapFeedback';
 import type {
-  ChimeraRanchSaveV6,
-  CropGrowthStage,
+  ChimeraRanchSaveV7,
+  CropId,
   NarrativeSpeakerId,
   PersistSaveResult,
   SaveLoadReport,
 } from './types/ranch';
 
 const REVEAL_DURATION_MS = 620;
-const NOTICE_DURATION_MS = 3200;
+const NOTICE_DURATION_MS = 3800;
 const RHEA_CONTACT_DELAY_MS = 850;
 
 interface ActiveDialogueState {
@@ -47,7 +49,7 @@ interface ActiveDialogueState {
   lineIndex: number;
 }
 
-function getInitialDialogueState(save: ChimeraRanchSaveV6): ActiveDialogueState | null {
+function getInitialDialogueState(save: ChimeraRanchSaveV7): ActiveDialogueState | null {
   const status = getNarrativeStatus(save);
   if (status.openingGuidancePending) {
     return { speakerId: 'marnie', lineIndex: 0 };
@@ -68,7 +70,7 @@ function needsRecoveryPrompt(report: SaveLoadReport): boolean {
 
 export function App() {
   const [initialReport] = useState<SaveLoadReport>(() => loadGameSaveWithReport());
-  const [saveState, setSaveState] = useState<ChimeraRanchSaveV6>(() => initialReport.save);
+  const [saveState, setSaveState] = useState<ChimeraRanchSaveV7>(() => initialReport.save);
   const [recoveryReport, setRecoveryReport] = useState<SaveLoadReport | null>(() =>
     needsRecoveryPrompt(initialReport) ? initialReport : null
   );
@@ -81,13 +83,13 @@ export function App() {
     needsRecoveryPrompt(initialReport) ? null : getInitialDialogueState(initialReport.save)
   );
 
-  const latestSaveRef = useRef<ChimeraRanchSaveV6>(saveState);
+  const latestSaveRef = useRef<ChimeraRanchSaveV7>(saveState);
   const resetTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const rheaTimerRef = useRef<number | null>(null);
   const revealTimersRef = useRef<Map<string, number>>(new Map());
 
-  const applyPersistResult = useCallback((result: PersistSaveResult): ChimeraRanchSaveV6 => {
+  const applyPersistResult = useCallback((result: PersistSaveResult): ChimeraRanchSaveV7 => {
     latestSaveRef.current = result.save;
     setSaveState(result.save);
     setSaveWarning(result.warning);
@@ -95,7 +97,7 @@ export function App() {
   }, []);
 
   const commitVerifiedSave = useCallback(
-    (nextCandidate: ChimeraRanchSaveV6): ChimeraRanchSaveV6 => {
+    (nextCandidate: ChimeraRanchSaveV7): ChimeraRanchSaveV7 => {
       const result = persistGameSaveSafe(nextCandidate);
       return applyPersistResult(result);
     },
@@ -191,194 +193,136 @@ export function App() {
     });
   }, [commitVerifiedSave]);
 
-  const handlePreparePlot = useCallback(
-    (plotId: string) => {
-      const current = latestSaveRef.current;
-      const target = current.plots.find((plot) => plot.id === plotId);
-      if (!target || target.status !== 'empty') {
-        return;
-      }
+  const handlePreparePlot = useCallback((plotId: string) => {
+    const current = latestSaveRef.current;
+    const result = preparePlotInSave(current, plotId, {
+      allowInMemoryFallback: true,
+    });
+    if (!result.ok) {
+      return;
+    }
 
-      playPrepareSoilSound(current.audioEnabled);
+    playPrepareSoilSound(current.audioEnabled);
+    latestSaveRef.current = result.nextSave;
+    setSaveState(result.nextSave);
+    setSaveWarning(result.warning);
+  }, []);
 
-      commitVerifiedSave({
-        ...current,
-        plots: current.plots.map((plot) =>
-          plot.id === plotId
-            ? {
-                ...plot,
-                status: 'prepared',
-                crop: null,
-                creature: null,
-              }
-            : plot
-        ),
-      });
-    },
-    [commitVerifiedSave]
-  );
+  const handlePlantCrop = useCallback((plotId: string, cropId: CropId) => {
+    const current = latestSaveRef.current;
+    const result = plantCropInSave(current, plotId, cropId, {
+      allowInMemoryFallback: true,
+    });
+    if (!result.ok) {
+      return;
+    }
 
-  const handlePlantCrop = useCallback(
-    (plotId: string) => {
-      const current = latestSaveRef.current;
-      const target = current.plots.find((plot) => plot.id === plotId);
-      if (!target || target.status !== 'prepared') {
-        return;
-      }
+    playPlantCropSound(current.audioEnabled);
+    latestSaveRef.current = result.nextSave;
+    setSaveState(result.nextSave);
+    setSaveWarning(result.warning);
+  }, []);
 
-      playPlantCropSound(current.audioEnabled);
+  const handleAdvanceGrowth = useCallback((plotId: string) => {
+    const current = latestSaveRef.current;
+    const result = advancePlotGrowthInSave(current, plotId, {
+      allowInMemoryFallback: true,
+    });
+    if (!result.ok) {
+      return;
+    }
 
-      commitVerifiedSave({
-        ...current,
-        plots: current.plots.map((plot) =>
-          plot.id === plotId
-            ? {
-                ...plot,
-                status: 'planted',
-                crop: {
-                  cropId: 'convergence_sprout',
-                  name: STARTER_CROP_NAME,
-                  stage: 1,
-                },
-                creature: null,
-              }
-            : plot
-        ),
-      });
-    },
-    [commitVerifiedSave]
-  );
+    const updatedPlot = result.nextSave.plots.find((p) => p.id === plotId);
+    const stageSound = updatedPlot?.crop?.stage === 3 ? 3 : 2;
+    playAdvanceGrowthSound(current.audioEnabled, stageSound);
 
-  const handleAdvanceGrowth = useCallback(
-    (plotId: string) => {
-      const current = latestSaveRef.current;
-      const target = current.plots.find((plot) => plot.id === plotId);
-      if (
-        !target ||
-        !target.crop ||
-        (target.status !== 'planted' && target.status !== 'growing') ||
-        target.crop.stage >= 3
-      ) {
-        return;
-      }
+    latestSaveRef.current = result.nextSave;
+    setSaveState(result.nextSave);
+    setSaveWarning(result.warning);
+  }, []);
 
-      const nextStage: CropGrowthStage = target.crop.stage === 1 ? 2 : 3;
-      playAdvanceGrowthSound(current.audioEnabled, nextStage === 3 ? 3 : 2);
+  const handleTriggerEmergence = useCallback((plotId: string) => {
+    const current = latestSaveRef.current;
+    const result = triggerPlotEmergenceInSave(current, plotId, {
+      allowInMemoryFallback: true,
+    });
+    if (!result.ok) {
+      return;
+    }
 
-      commitVerifiedSave({
-        ...current,
-        plots: current.plots.map((plot) =>
-          plot.id === plotId && plot.crop
-            ? {
-                ...plot,
-                status: 'growing',
-                crop: {
-                  ...plot.crop,
-                  stage: nextStage,
-                },
-              }
-            : plot
-        ),
-      });
-    },
-    [commitVerifiedSave]
-  );
+    playCreatureEmergenceSound(current.audioEnabled);
+    latestSaveRef.current = result.nextSave;
+    setSaveState(result.nextSave);
+    setSaveWarning(result.warning);
 
-  const handleTriggerEmergence = useCallback(
-    (plotId: string) => {
-      const current = latestSaveRef.current;
-      const target = current.plots.find((plot) => plot.id === plotId);
-      if (
-        !target ||
-        target.status !== 'growing' ||
-        !target.crop ||
-        target.crop.stage !== 3
-      ) {
-        return;
-      }
+    setRevealingPlotIds((prev) => {
+      const next = new Set(prev);
+      next.add(plotId);
+      return next;
+    });
 
-      playCreatureEmergenceSound(current.audioEnabled);
+    const existingTimer = revealTimersRef.current.get(plotId);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
 
-      commitVerifiedSave({
-        ...current,
-        plots: current.plots.map((plot) =>
-          plot.id === plotId
-            ? {
-                ...plot,
-                status: 'emerged',
-                crop: null,
-                creature: createDefaultEmergedCreature(),
-              }
-            : plot
-        ),
-      });
-
+    const timerId = window.setTimeout(() => {
       setRevealingPlotIds((prev) => {
         const next = new Set(prev);
-        next.add(plotId);
+        next.delete(plotId);
         return next;
       });
+      revealTimersRef.current.delete(plotId);
+    }, REVEAL_DURATION_MS);
 
-      const existingTimer = revealTimersRef.current.get(plotId);
-      if (existingTimer !== undefined) {
-        window.clearTimeout(existingTimer);
+    revealTimersRef.current.set(plotId, timerId);
+  }, []);
+
+  const handleCollectCreature = useCallback((plotId: string) => {
+    const current = latestSaveRef.current;
+    const result = collectCreatureFromSave(current, plotId);
+    if (!result) {
+      return;
+    }
+
+    playCollectCreatureSound(current.audioEnabled);
+    latestSaveRef.current = result.nextSave;
+    setSaveState(result.nextSave);
+    setSaveWarning(result.warning);
+
+    const returnedCropName = getCropDefinition(result.returnedSeedCropId).name;
+    const unlockedNewNames = result.grantedStarterSeedCropIds.map(
+      (id) => getCropDefinition(id).name
+    );
+
+    setCollectionNotice({
+      creatureName: result.creatureName,
+      rewardAmount: result.rewardAmount,
+      returnedSeedCropName: returnedCropName,
+      newlyUnlockedCropNames: unlockedNewNames,
+    });
+
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setCollectionNotice(null);
+    }, NOTICE_DURATION_MS);
+
+    const nextStatus = getNarrativeStatus(result.nextSave);
+    if (nextStatus.rheaContactAvailable) {
+      if (rheaTimerRef.current !== null) {
+        window.clearTimeout(rheaTimerRef.current);
       }
-
-      const timerId = window.setTimeout(() => {
-        setRevealingPlotIds((prev) => {
-          const next = new Set(prev);
-          next.delete(plotId);
-          return next;
-        });
-        revealTimersRef.current.delete(plotId);
-      }, REVEAL_DURATION_MS);
-
-      revealTimersRef.current.set(plotId, timerId);
-    },
-    [commitVerifiedSave]
-  );
-
-  const handleCollectCreature = useCallback(
-    (plotId: string) => {
-      const current = latestSaveRef.current;
-      const result = collectCreatureFromSave(current, plotId);
-      if (!result) {
-        return;
-      }
-
-      playCollectCreatureSound(current.audioEnabled);
-      latestSaveRef.current = result.nextSave;
-      setSaveState(result.nextSave);
-      setSaveWarning(result.warning);
-
-      setCollectionNotice({
-        creatureName: result.creatureName,
-        rewardAmount: result.rewardAmount,
-      });
-
-      if (noticeTimerRef.current !== null) {
-        window.clearTimeout(noticeTimerRef.current);
-      }
-      noticeTimerRef.current = window.setTimeout(() => {
-        setCollectionNotice(null);
-      }, NOTICE_DURATION_MS);
-
-      const nextStatus = getNarrativeStatus(result.nextSave);
-      if (nextStatus.rheaContactAvailable) {
-        if (rheaTimerRef.current !== null) {
-          window.clearTimeout(rheaTimerRef.current);
+      rheaTimerRef.current = window.setTimeout(() => {
+        const latest = latestSaveRef.current;
+        if (getNarrativeStatus(latest).rheaContactAvailable) {
+          playRheaContactSound(latest.audioEnabled);
+          setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
         }
-        rheaTimerRef.current = window.setTimeout(() => {
-          const latest = latestSaveRef.current;
-          if (getNarrativeStatus(latest).rheaContactAvailable) {
-            playRheaContactSound(latest.audioEnabled);
-            setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
-          }
-        }, RHEA_CONTACT_DELAY_MS);
-      }
-    },
-    []
-  );
+      }, RHEA_CONTACT_DELAY_MS);
+    }
+  }, []);
 
   const handleAdvanceDialogue = useCallback(() => {
     setActiveDialogue((prev) => {
@@ -518,7 +462,9 @@ export function App() {
         selectedPlot={selectedPlot}
         plots={saveState.plots}
         ranchResourceBalance={saveState.ranchResourceBalance}
-        codexEntry={getStarterCodexEntry(saveState)}
+        seeds={saveState.inventory.seeds}
+        progression={saveState.progression}
+        codex={saveState.codex}
         narrativeStatus={narrativeStatus}
         isDialogueActive={activeSequence !== null || recoveryReport !== null}
         collectionNotice={collectionNotice}
@@ -550,7 +496,7 @@ export function App() {
 
       <CodexModal
         isOpen={isCodexOpen}
-        entry={getStarterCodexEntry(saveState)}
+        codex={saveState.codex}
         onClose={handleCloseCodex}
       />
 

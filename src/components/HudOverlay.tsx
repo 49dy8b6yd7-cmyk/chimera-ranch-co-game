@@ -14,9 +14,19 @@ import {
   AlertTriangle,
   Download,
   WifiOff,
+  Lock,
   X,
 } from 'lucide-react';
-import type { CodexCreatureEntry, NarrativeStatus, RanchPlot } from '../types/ranch';
+import type {
+  CodexCreatureEntry,
+  CreatureSpeciesId,
+  CropId,
+  NarrativeStatus,
+  ProgressionState,
+  RanchPlot,
+} from '../types/ranch';
+import { CREATURE_SPECIES_IDS } from '../data/creatures';
+import { getAllCropDefinitions, getCropDefinition } from '../data/crops';
 import {
   NEXT_OBJECTIVE_DESCRIPTION,
   NEXT_OBJECTIVE_TITLE,
@@ -27,6 +37,8 @@ import { useOnlineStatus, usePWAInstall } from '../offline/useOfflineAndInstall'
 export interface CollectionNotice {
   creatureName: string;
   rewardAmount: number;
+  returnedSeedCropName?: string;
+  newlyUnlockedCropNames?: string[];
 }
 
 interface HudOverlayProps {
@@ -34,7 +46,9 @@ interface HudOverlayProps {
   selectedPlot: RanchPlot | null;
   plots: RanchPlot[];
   ranchResourceBalance: number;
-  codexEntry: CodexCreatureEntry;
+  seeds: Record<CropId, number>;
+  progression: ProgressionState;
+  codex: Record<CreatureSpeciesId, CodexCreatureEntry>;
   narrativeStatus: NarrativeStatus;
   isDialogueActive: boolean;
   collectionNotice: CollectionNotice | null;
@@ -49,7 +63,7 @@ interface HudOverlayProps {
   onDismissNotice: () => void;
   onDismissSaveWarning: () => void;
   onPreparePlot: (plotId: string) => void;
-  onPlantCrop: (plotId: string) => void;
+  onPlantCrop: (plotId: string, cropId: CropId) => void;
   onAdvanceGrowth: (plotId: string) => void;
   onTriggerEmergence: (plotId: string) => void;
   onCollectCreature: (plotId: string) => void;
@@ -70,19 +84,22 @@ function getPlotStatusDetail(plot: RanchPlot): string {
     return 'Empty · Untouched soil';
   }
   if (plot.status === 'prepared') {
-    return 'Prepared · Ready for planting';
+    return 'Prepared · Choose an available crop to plant';
   }
   if (plot.status === 'emerged' && plot.creature) {
-    return `${plot.label} · Newly emerged · Not yet collected`;
+    return `${plot.label} · Creature emerged · Not yet collected`;
   }
   if (plot.crop) {
+    const def = getCropDefinition(plot.crop.cropId);
+    const stageMeta = def?.stages?.[plot.crop.stage - 1];
+    const stageLabel = stageMeta?.label ?? `Stage ${plot.crop.stage}`;
     if (plot.crop.stage === 1) {
-      return 'Planted · Stage 1 of 3 · Seedling';
+      return `Planted · Stage 1 of 3 · ${stageLabel}`;
     }
     if (plot.crop.stage === 2) {
-      return 'Growing · Stage 2 of 3 · Developing sprout';
+      return `Growing · Stage 2 of 3 · ${stageLabel}`;
     }
-    return 'Growing · Stage 3 of 3 · Mature star-blossom';
+    return `Ready to harvest · Stage 3 of 3 · ${stageLabel}`;
   }
   return plot.status;
 }
@@ -100,7 +117,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   selectedPlot,
   plots,
   ranchResourceBalance,
-  codexEntry,
+  seeds,
+  progression,
+  codex,
   narrativeStatus,
   isDialogueActive,
   collectionNotice,
@@ -127,6 +146,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const preparedCount = plots.filter((p) => p.status === 'prepared').length;
   const cropCount = plots.filter((p) => p.crop !== null).length;
   const emergedCount = plots.filter((p) => p.status === 'emerged').length;
+  const unlockedCodexCount = CREATURE_SPECIES_IDS.filter(
+    (id) => codex[id]?.unlocked
+  ).length;
+  const cropDefinitions = getAllCropDefinitions();
 
   const canPrepare = selectedPlot?.status === 'empty';
   const canPlant = selectedPlot?.status === 'prepared';
@@ -270,7 +293,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <BookOpen className="h-4 w-4 shrink-0" />
               <span>Codex</span>
               <span aria-hidden="true">·</span>
-              <span>{codexEntry.unlocked ? '1/1' : '0/1'}</span>
+              <span>
+                {unlockedCodexCount}/{CREATURE_SPECIES_IDS.length}
+              </span>
             </button>
           </div>
 
@@ -315,7 +340,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
 
-        {/* Non-blocking Storage Warning Banner (never hides gameplay or fakes save success) */}
+        {/* Non-blocking Storage Warning Banner */}
         {saveWarning && (
           <div
             role="alert"
@@ -375,156 +400,218 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Bottom Thumb-Zone Plot & Creature Inspector Dock */}
       {!isDialogueActive && (
-      <footer className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex flex-col items-center gap-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-        {/* Non-blocking Collection & Reward Confirmation Banner */}
-        {collectionNotice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#D7EFE1] border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-2 flex items-center justify-between gap-2.5"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#3B732B]" />
-              <p className="text-xs sm:text-sm font-extrabold text-[#271D19] truncate tabular-nums">
-                <span>Collected {collectionNotice.creatureName}</span>
-                <span aria-hidden="true"> · </span>
-                <span>
-                  +{collectionNotice.rewardAmount} {RANCH_RESOURCE_NAME}
-                </span>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onDismissNotice}
-              aria-label="Dismiss collection confirmation"
-              className="min-h-[44px] min-w-[44px] -my-2 -mr-1 inline-flex items-center justify-center rounded-xl text-[#271D19] hover:bg-[#C2E5D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+        <footer className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex flex-col items-center gap-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          {/* Non-blocking Collection & Reward Confirmation Banner */}
+          {collectionNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#D7EFE1] border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-2 flex items-center justify-between gap-2.5"
             >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        <div
-          aria-live="polite"
-          className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3.5 py-2.5 flex flex-col gap-2"
-        >
-          {selectedPlot ? (
-            <>
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`h-10 w-10 shrink-0 rounded-xl ${getBadgeBg(
-                      selectedPlot
-                    )} border-2 border-[#271D19] flex items-center justify-center font-extrabold text-sm text-[#271D19] tabular-nums`}
-                    aria-hidden="true"
-                  >
-                    {selectedPlot.code}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm sm:text-base font-extrabold text-[#271D19] truncate">
-                      {getPlotStatusHeadline(selectedPlot)}
-                    </p>
-                    <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
-                      {getPlotStatusDetail(selectedPlot)}
-                    </p>
-                  </div>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-[#3B732B]" />
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold text-[#271D19] truncate tabular-nums">
+                    <span>Collected {collectionNotice.creatureName}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>
+                      +{collectionNotice.rewardAmount} {RANCH_RESOURCE_NAME}
+                    </span>
+                    {collectionNotice.returnedSeedCropName && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>+1 {collectionNotice.returnedSeedCropName} Seed</span>
+                      </>
+                    )}
+                  </p>
+                  {collectionNotice.newlyUnlockedCropNames &&
+                    collectionNotice.newlyUnlockedCropNames.length > 0 && (
+                      <p className="text-[11px] font-bold text-[#3B732B] truncate">
+                        Unlocked {collectionNotice.newlyUnlockedCropNames.join(', ')} (+1 Starter Seed)!
+                      </p>
+                    )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={onDeselectPlot}
-                  aria-label="Deselect plot"
-                  className="min-h-[44px] px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs sm:text-sm font-bold text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
-                >
-                  <X className="h-4 w-4" />
-                  <span>Deselect</span>
-                </button>
               </div>
-
-              {canCollect && selectedPlot.creature && (
-                <p className="text-xs font-medium text-[#43362F] leading-snug">
-                  {selectedPlot.creature.description}
-                </p>
-              )}
-
-              {canPrepare && (
-                <button
-                  type="button"
-                  onClick={() => onPreparePlot(selectedPlot.id)}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#FFD15C] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#F7C548] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
-                >
-                  <Shovel className="h-4.5 w-4.5 shrink-0" />
-                  <span>Prepare Soil</span>
-                </button>
-              )}
-
-              {canPlant && (
-                <button
-                  type="button"
-                  onClick={() => onPlantCrop(selectedPlot.id)}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#6EAD53] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#FAF6EE] hover:bg-[#5F9D45] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
-                >
-                  <Sprout className="h-4.5 w-4.5 shrink-0" />
-                  <span>Plant Convergence Sprout</span>
-                </button>
-              )}
-
-              {canAdvance && (
-                <button
-                  type="button"
-                  onClick={() => onAdvanceGrowth(selectedPlot.id)}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#5ECDB3] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#4DC0A5] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
-                >
-                  <Sun className="h-4.5 w-4.5 shrink-0" />
-                  <span>Advance Growth</span>
-                </button>
-              )}
-
-              {canTriggerEmergence && (
-                <button
-                  type="button"
-                  onClick={() => onTriggerEmergence(selectedPlot.id)}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#FFD15C] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#F7C548] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
-                >
-                  <Sunrise className="h-4.5 w-4.5 shrink-0" />
-                  <span>Trigger Emergence</span>
-                </button>
-              )}
-
-              {canCollect && (
-                <button
-                  type="button"
-                  onClick={() => onCollectCreature(selectedPlot.id)}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#6EAD53] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#FAF6EE] hover:bg-[#5F9D45] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
-                >
-                  <CheckCircle2 className="h-4.5 w-4.5 shrink-0" />
-                  <span>Collect Creature</span>
-                </button>
-              )}
-            </>
-          ) : (
-            <div className="w-full flex items-center justify-between gap-3 min-h-[44px]">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#271D19] truncate">
-                  Tap a farm plot to select
-                </p>
-                <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
-                  <span>{plots.length} Plots</span>
-                  <span aria-hidden="true"> · </span>
-                  <span>{preparedCount} Prepared</span>
-                  <span aria-hidden="true"> · </span>
-                  <span>{cropCount} Crops</span>
-                  <span aria-hidden="true"> · </span>
-                  <span>{emergedCount} Emerged</span>
-                </p>
-              </div>
-              <span className="text-xs font-semibold text-[#5D4C42] whitespace-nowrap shrink-0 tabular-nums">
-                {codexEntry.timesCollected} Collected
-              </span>
+              <button
+                type="button"
+                onClick={onDismissNotice}
+                aria-label="Dismiss collection confirmation"
+                className="min-h-[44px] min-w-[44px] -my-2 -mr-1 inline-flex items-center justify-center rounded-xl text-[#271D19] hover:bg-[#C2E5D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           )}
-        </div>
-      </footer>
+
+          <div
+            aria-live="polite"
+            className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3.5 py-2.5 flex flex-col gap-2"
+          >
+            {selectedPlot ? (
+              <>
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`h-10 w-10 shrink-0 rounded-xl ${getBadgeBg(
+                        selectedPlot
+                      )} border-2 border-[#271D19] flex items-center justify-center font-extrabold text-sm text-[#271D19] tabular-nums`}
+                      aria-hidden="true"
+                    >
+                      {selectedPlot.code}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm sm:text-base font-extrabold text-[#271D19] truncate">
+                        {getPlotStatusHeadline(selectedPlot)}
+                      </p>
+                      <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
+                        {getPlotStatusDetail(selectedPlot)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onDeselectPlot}
+                    aria-label="Deselect plot"
+                    className="min-h-[44px] px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs sm:text-sm font-bold text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+                  >
+                    <X className="h-4 w-4" />
+                    <span>Deselect</span>
+                  </button>
+                </div>
+
+                {canCollect && selectedPlot.creature && (
+                  <p className="text-xs font-medium text-[#43362F] leading-snug">
+                    {selectedPlot.creature.description}
+                  </p>
+                )}
+
+                {canPrepare && (
+                  <button
+                    type="button"
+                    onClick={() => onPreparePlot(selectedPlot.id)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#FFD15C] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#F7C548] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                  >
+                    <Shovel className="h-4.5 w-4.5 shrink-0" />
+                    <span>Prepare Soil</span>
+                  </button>
+                )}
+
+                {canPlant && (
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Select crop to plant">
+                    {cropDefinitions.map((cropDef) => {
+                      const isUnlocked = progression.unlockedCropIds.includes(cropDef.id);
+                      const seedCount = seeds[cropDef.id] ?? 0;
+                      const canPlantCrop = isUnlocked && seedCount > 0;
+
+                      return (
+                        <button
+                          key={cropDef.id}
+                          type="button"
+                          disabled={!canPlantCrop}
+                          onClick={() => onPlantCrop(selectedPlot.id, cropDef.id)}
+                          className={`min-h-[50px] px-2.5 py-1.5 rounded-xl border-2 text-left transition-all flex items-center gap-2 ${
+                            canPlantCrop
+                              ? 'bg-[#6EAD53] border-[#271D19] shadow-[0_2px_0_#271D19] text-[#FAF6EE] hover:bg-[#5F9D45] active:translate-y-[1px] active:shadow-none'
+                              : isUnlocked
+                              ? 'bg-[#EFE7D6] border-[#271D19]/35 text-[#5D4C42] opacity-80 cursor-not-allowed'
+                              : 'bg-[#E8DFCE]/85 border-[#271D19]/25 text-[#7A6356] cursor-not-allowed'
+                          }`}
+                        >
+                          <span
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-[#271D19]"
+                            style={{
+                              backgroundColor: isUnlocked
+                                ? cropDef.presentation.palettePrimary
+                                : '#D2C8B6',
+                            }}
+                            aria-hidden="true"
+                          >
+                            {isUnlocked ? (
+                              <Sprout className="h-4 w-4 text-[#271D19]" />
+                            ) : (
+                              <Lock className="h-3.5 w-3.5 text-[#5D4C42]" />
+                            )}
+                          </span>
+
+                          <span className="min-w-0 flex-1 flex flex-col">
+                            <span className="text-xs font-extrabold leading-tight truncate">
+                              {cropDef.name}
+                            </span>
+                            <span
+                              className={`text-[11px] font-bold leading-tight truncate tabular-nums ${
+                                canPlantCrop ? 'text-[#FAF6EE]/95' : 'text-[#5D4C42]'
+                              }`}
+                            >
+                              {isUnlocked
+                                ? seedCount > 0
+                                  ? `Plant · ${seedCount} ${seedCount === 1 ? 'seed' : 'seeds'}`
+                                  : '0 seeds · Harvest to regain'
+                                : `Locked · ${progression.lifetimeSuccessfulCollections}/${cropDef.unlockRequirementCollections} collected`}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {canAdvance && (
+                  <button
+                    type="button"
+                    onClick={() => onAdvanceGrowth(selectedPlot.id)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#5ECDB3] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#4DC0A5] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                  >
+                    <Sun className="h-4.5 w-4.5 shrink-0" />
+                    <span>Advance Growth</span>
+                  </button>
+                )}
+
+                {canTriggerEmergence && (
+                  <button
+                    type="button"
+                    onClick={() => onTriggerEmergence(selectedPlot.id)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#FFD15C] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#271D19] hover:bg-[#F7C548] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                  >
+                    <Sunrise className="h-4.5 w-4.5 shrink-0" />
+                    <span>Trigger Emergence</span>
+                  </button>
+                )}
+
+                {canCollect && (
+                  <button
+                    type="button"
+                    onClick={() => onCollectCreature(selectedPlot.id)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#6EAD53] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-sm font-extrabold text-[#FAF6EE] hover:bg-[#5F9D45] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                  >
+                    <CheckCircle2 className="h-4.5 w-4.5 shrink-0" />
+                    <span>Collect Creature</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="w-full flex items-center justify-between gap-3 min-h-[44px]">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#271D19] truncate">
+                    Tap a farm plot to select
+                  </p>
+                  <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
+                    <span>{plots.length} Plots</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>{preparedCount} Prepared</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>{cropCount} Crops</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>{emergedCount} Emerged</span>
+                  </p>
+                </div>
+                <span className="text-xs font-semibold text-[#5D4C42] whitespace-nowrap shrink-0 tabular-nums">
+                  {progression.lifetimeSuccessfulCollections} Collected
+                </span>
+              </div>
+            )}
+          </div>
+        </footer>
       )}
     </>
   );

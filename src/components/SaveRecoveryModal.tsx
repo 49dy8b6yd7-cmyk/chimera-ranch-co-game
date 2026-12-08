@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { SaveLoadReport } from '../types/ranch';
-import { getStarterCodexEntry, RANCH_RESOURCE_NAME } from '../state/saveStore';
+import { CREATURE_SPECIES_IDS } from '../data/creatures';
+import { RANCH_RESOURCE_NAME } from '../state/saveStore';
 
 interface SaveRecoveryModalProps {
   report: SaveLoadReport | null;
@@ -89,8 +90,10 @@ export const SaveRecoveryModal: React.FC<SaveRecoveryModalProps> = ({
               <p className="font-extrabold text-[#271D19]">Local Backup Summary</p>
               <p className="font-medium tabular-nums">
                 {RANCH_RESOURCE_NAME}: {backup.ranchResourceBalance} · Codex:{' '}
-                {getStarterCodexEntry(backup).unlocked ? '1/1' : '0/1'} ·
-                Collected: {backup.collectedCreatures.length}
+                {
+                  CREATURE_SPECIES_IDS.filter((id) => backup.codex[id]?.unlocked).length
+                }
+                /{CREATURE_SPECIES_IDS.length} · Collected: {backup.collectedCreatures.length}
               </p>
               <p className="font-medium text-[#5D4C42]">
                 Last saved: {formatUpdatedLabel(backup.updatedAt)}

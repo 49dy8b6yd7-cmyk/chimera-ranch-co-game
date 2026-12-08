@@ -3,8 +3,10 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// GitHub Pages serves this repository beneath its own URL path, not at /.
-const BASE_PATH = '/chimera-ranch-co-game/';
+// Use the repository subpath on GitHub Pages builds, and '/' for local dev & root previews.
+const IS_GITHUB_PAGES =
+  process.env.GITHUB_ACTIONS === 'true' || process.env.GITHUB_PAGES === 'true';
+const BASE_PATH = IS_GITHUB_PAGES ? '/chimera-ranch-co-game/' : '/';
 
 export default defineConfig({
   base: BASE_PATH,

@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc --noEmit",
-    "test": "node tests/stage1SaveAndData.mjs"
+    "test": "node tests/stage1SaveAndData.mjs && node tests/stage2CropsAndPlots.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

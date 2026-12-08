@@ -137,12 +137,12 @@ runTest('Registries define all 4 canonical crop-to-creature pairings, 3 stages, 
   );
 });
 
-// 2. Fresh v6 Save Creation & Reload Persistence
-runTest('Fresh v6 save initializes inventory, ownership, stable, codex, and progression cleanly and survives reload', () => {
+// 2. Fresh v7 Save Creation & Reload Persistence
+runTest('Fresh save initializes inventory, ownership, stable, codex, and progression cleanly and survives reload', () => {
   resetMockStorage();
   const report = store.loadGameSaveWithReport();
   assert.equal(report.status, 'fresh');
-  assert.equal(report.save.schemaVersion, 6);
+  assert.equal(report.save.schemaVersion, 7);
   assert.equal(report.save.ranchResourceBalance, 0);
   assert.deepEqual(report.save.inventory, {
     seeds: {
@@ -159,13 +159,14 @@ runTest('Fresh v6 save initializes inventory, ownership, stable, codex, and prog
   assert.deepEqual(report.save.progression, {
     lifetimeSuccessfulCollections: 0,
     unlockedCropIds: ['convergence_sprout'],
+    starterSeedGrantedCropIds: ['convergence_sprout'],
   });
   assert.equal(Object.keys(report.save.codex).length, 4);
   assert.equal(report.save.codex.convergence_creature.unlocked, false);
 
   const reloadReport = store.loadGameSaveWithReport();
   assert.equal(reloadReport.status, 'loaded');
-  assert.equal(reloadReport.save.schemaVersion, 6);
+  assert.equal(reloadReport.save.schemaVersion, 7);
 });
 
 // 3. Progression Thresholds
@@ -197,8 +198,8 @@ runTest('Progression unlock helper grants crops strictly at 0, 1, 3, and 6 colle
   ]);
 });
 
-// 4. V5 -> V6 Migration (Preserving Active Plot, Emerged Creature, Resource, Codex, Narrative & Legacy Key)
-runTest('Migrates realistic v5 save to v6 without losing progress or mutating original v5 key', () => {
+// 4. V5 -> V7 Migration (Preserving Active Plot, Emerged Creature, Resource, Codex, Narrative & Legacy Key)
+runTest('Migrates realistic v5 save without losing progress or mutating original v5 key', () => {
   const v5Save = {
     schemaVersion: 5,
     saveSequence: 19,
@@ -280,7 +281,7 @@ runTest('Migrates realistic v5 save to v6 without losing progress or mutating or
   const report = store.loadGameSaveWithReport();
   assert.equal(report.status, 'migrated');
   assert.equal(report.migratedFromVersion, 5);
-  assert.equal(report.save.schemaVersion, 6);
+  assert.equal(report.save.schemaVersion, 7);
   assert.equal(report.save.ranchResourceBalance, 30);
   assert.equal(report.save.inventory.ranchResource, 30);
   assert.equal(report.save.audioEnabled, false);
@@ -306,7 +307,7 @@ runTest('Migrates realistic v5 save to v6 without losing progress or mutating or
 });
 
 // 5. Legacy v1-v4 Migration Preservation
-runTest('Migrates legacy v1 through v4 saves cleanly to v6', () => {
+runTest('Migrates legacy v1 through v4 saves cleanly', () => {
   const v1 = {
     schemaVersion: 1,
     selectedPlotId: 'plot-03',
@@ -323,7 +324,7 @@ runTest('Migrates legacy v1 through v4 saves cleanly to v6', () => {
   assert.equal(r1.status, 'migrated');
   assert.equal(r1.migratedFromVersion, 1);
   assert.equal(r1.save.selectedPlotId, 'plot-03');
-  assert.equal(r1.save.schemaVersion, 6);
+  assert.equal(r1.save.schemaVersion, 7);
 
   const v3 = {
     schemaVersion: 3,
@@ -400,7 +401,7 @@ runTest('Preserves malformed legacy save and recovers from v5 backup when availa
     '{"schemaVersion":5,"plots":"CORRUPT"}'
   );
   assert.equal(
-    mockStorage.getItem(store.SAVE_DAMAGED_KEY_V6),
+    mockStorage.getItem(store.SAVE_DAMAGED_KEY_V7),
     '{"schemaVersion":5,"plots":"CORRUPT"}'
   );
 });

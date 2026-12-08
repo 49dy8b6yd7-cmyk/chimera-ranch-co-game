@@ -100,6 +100,7 @@ export interface InventoryState {
 export interface ProgressionState {
   lifetimeSuccessfulCollections: number;
   unlockedCropIds: CropId[];
+  starterSeedGrantedCropIds: CropId[];
 }
 
 export interface CodexCreatureEntry {
@@ -148,8 +149,8 @@ export interface NarrativeStatus {
   stage: NarrativeStage;
 }
 
-export interface ChimeraRanchSaveV6 {
-  schemaVersion: 6;
+export interface ChimeraRanchSaveV7 {
+  schemaVersion: 7;
   saveSequence: number;
   ranchName: string;
   selectedPlotId: string | null;
@@ -166,7 +167,7 @@ export interface ChimeraRanchSaveV6 {
   updatedAt: string;
 }
 
-export type ChimeraRanchSave = ChimeraRanchSaveV6;
+export type ChimeraRanchSave = ChimeraRanchSaveV7;
 
 export type SaveLoadStatus =
   | 'fresh'
@@ -179,26 +180,41 @@ export type SaveLoadStatus =
 
 export interface PersistSaveResult {
   ok: boolean;
-  save: ChimeraRanchSaveV6;
+  save: ChimeraRanchSaveV7;
   warning: string | null;
   errorReason?: 'validation_failed' | 'storage_write_failed' | 'verification_failed';
 }
 
 export interface SaveLoadReport {
   status: SaveLoadStatus;
-  save: ChimeraRanchSaveV6;
-  backupSave: ChimeraRanchSaveV6 | null;
+  save: ChimeraRanchSaveV7;
+  backupSave: ChimeraRanchSaveV7 | null;
   warning: string | null;
   recoveryMessage: string | null;
-  migratedFromVersion?: 1 | 2 | 3 | 4 | 5;
+  migratedFromVersion?: 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+export interface PlotMutationResult {
+  ok: boolean;
+  nextSave: ChimeraRanchSaveV7;
+  persisted: boolean;
+  warning: string | null;
+  errorReason?:
+    | 'plot_not_found'
+    | 'invalid_plot_state'
+    | 'invalid_crop'
+    | 'crop_locked'
+    | 'insufficient_seeds'
+    | 'persistence_failed';
 }
 
 export interface AtomicHarvestResult {
   ok: boolean;
-  nextSave: ChimeraRanchSaveV6;
+  nextSave: ChimeraRanchSaveV7;
   ownedCreature: OwnedCreatureRecord | null;
   returnedSeedCropId: CropId | null;
   returnedSeedAmount: number;
+  grantedStarterSeedCropIds: CropId[];
   newlyUnlockedSpecies: boolean;
   newlyUnlockedCropIds: CropId[];
   rewardAmount: number;
