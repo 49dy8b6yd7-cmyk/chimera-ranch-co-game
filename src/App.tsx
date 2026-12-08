@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RanchScene } from './components/RanchScene';
-import { HudOverlay, type CollectionNotice } from './components/HudOverlay';
+import { TopHudBar, RanchPlotDock, type CollectionNotice } from './components/HudOverlay';
 import { CodexModal } from './components/CodexModal';
 import { InventoryModal } from './components/InventoryModal';
-import { CreatureCollectionModal } from './components/CreatureCollectionModal';
 import { StableModal } from './components/StableModal';
+import { BottomNav } from './components/BottomNav';
 import { DialogueBox } from './components/DialogueBox';
 import { SaveRecoveryModal } from './components/SaveRecoveryModal';
 import { getDialogueSequence } from './data/narrativeDialogues';
 import { getCropDefinition } from './data/crops';
+import {
+  DEFAULT_NAV_SECTION,
+  getNavigationResetState,
+  resolveNextNavSection,
+  type NavSection,
+  type StableSubView,
+} from './state/navigation';
 import {
   CANONICAL_STABLE_STATION_ID,
   advancePlotGrowthInSave,
@@ -82,10 +89,8 @@ export function App() {
   );
   const [saveWarning, setSaveWarning] = useState<string | null>(() => initialReport.warning);
   const [justReset, setJustReset] = useState(false);
-  const [isCodexOpen, setIsCodexOpen] = useState(false);
-  const [isInventoryOpen, setIsInventoryOpen] = useState(false);
-  const [isCollectionOpen, setIsCollectionOpen] = useState(false);
-  const [isStableOpen, setIsStableOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<NavSection>(DEFAULT_NAV_SECTION);
+  const [stableSubView, setStableSubView] = useState<StableSubView>('roster');
   const [collectionNotice, setCollectionNotice] = useState<CollectionNotice | null>(null);
   const [revealingPlotIds, setRevealingPlotIds] = useState<Set<string>>(() => new Set());
   const [activeDialogue, setActiveDialogue] = useState<ActiveDialogueState | null>(() =>
@@ -93,10 +98,15 @@ export function App() {
   );
 
   const latestSaveRef = useRef<ChimeraRanchSaveV7>(saveState);
+  const activeSectionRef = useRef<NavSection>(activeSection);
   const resetTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const rheaTimerRef = useRef<number | null>(null);
   const revealTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    activeSectionRef.current = activeSection;
+  }, [activeSection]);
 
   const applyPersistResult = useCallback((result: PersistSaveResult): ChimeraRanchSaveV7 => {
     latestSaveRef.current = result.save;
@@ -137,14 +147,33 @@ export function App() {
     [saveState.plots, saveState.selectedPlotId]
   );
 
+  const resetNavToDefault = useCallback(() => {
+    const resetNav = getNavigationResetState();
+    activeSectionRef.current = resetNav.activeSection;
+    setActiveSection(resetNav.activeSection);
+    setStableSubView(resetNav.stableSubView);
+  }, []);
+
+  const handleSelectSection = useCallback((requestedSection: NavSection) => {
+    const current = activeSectionRef.current;
+    const next = resolveNextNavSection(current, requestedSection);
+    if (next === current) {
+      return;
+    }
+    activeSectionRef.current = next;
+    setActiveSection(next);
+    playPlotSelectSound(latestSaveRef.current.audioEnabled);
+  }, []);
+
   const handleRestoreBackup = useCallback(() => {
     if (!recoveryReport?.backupSave) return;
     const result = restoreBackupSave(recoveryReport.backupSave);
     const restoredSave = applyPersistResult(result);
+    resetNavToDefault();
     setRecoveryReport(null);
     setActiveDialogue(getInitialDialogueState(restoredSave));
     playPlotSelectSound(restoredSave.audioEnabled);
-  }, [applyPersistResult, recoveryReport]);
+  }, [applyPersistResult, recoveryReport, resetNavToDefault]);
 
   const handleRetryLoad = useCallback(() => {
     const nextReport = loadGameSaveWithReport();
@@ -156,19 +185,21 @@ export function App() {
       setRecoveryReport(nextReport);
       setActiveDialogue(null);
     } else {
+      resetNavToDefault();
       setRecoveryReport(null);
       setActiveDialogue(getInitialDialogueState(nextReport.save));
       playPlotSelectSound(nextReport.save.audioEnabled);
     }
-  }, []);
+  }, [resetNavToDefault]);
 
   const handleConfirmNewGameAfterDamage = useCallback(() => {
     const result = startNewGameAfterDamage();
     const freshSave = applyPersistResult(result);
+    resetNavToDefault();
     setRecoveryReport(null);
     setActiveDialogue(getInitialDialogueState(freshSave));
     playPlotDeselectSound(freshSave.audioEnabled);
-  }, [applyPersistResult]);
+  }, [applyPersistResult, resetNavToDefault]);
 
   const handleSelectPlot = useCallback(
     (plotId: string) => {
@@ -325,7 +356,10 @@ export function App() {
       }
       rheaTimerRef.current = window.setTimeout(() => {
         const latest = latestSaveRef.current;
-        if (getNarrativeStatus(latest).rheaContactAvailable) {
+        if (
+          activeSectionRef.current === 'ranch' &&
+          getNarrativeStatus(latest).rheaContactAvailable
+        ) {
           playRheaContactSound(latest.audioEnabled);
           setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
         }
@@ -385,6 +419,8 @@ export function App() {
       window.clearTimeout(rheaTimerRef.current);
       rheaTimerRef.current = null;
     }
+    activeSectionRef.current = 'ranch';
+    setActiveSection('ranch');
     playRheaContactSound(current.audioEnabled);
     setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
   }, []);
@@ -406,10 +442,7 @@ export function App() {
     revealTimersRef.current.clear();
     setRevealingPlotIds(new Set());
     setCollectionNotice(null);
-    setIsCodexOpen(false);
-    setIsInventoryOpen(false);
-    setIsCollectionOpen(false);
-    setIsStableOpen(false);
+    resetNavToDefault();
     setRecoveryReport(null);
 
     if (noticeTimerRef.current !== null) {
@@ -432,59 +465,7 @@ export function App() {
     resetTimerRef.current = window.setTimeout(() => {
       setJustReset(false);
     }, 1200);
-  }, [applyPersistResult]);
-
-  const handleOpenCodex = useCallback(() => {
-    playPlotSelectSound(latestSaveRef.current.audioEnabled);
-    setIsInventoryOpen(false);
-    setIsCollectionOpen(false);
-    setIsStableOpen(false);
-    setIsCodexOpen(true);
-  }, []);
-
-  const handleCloseCodex = useCallback(() => {
-    playPlotDeselectSound(latestSaveRef.current.audioEnabled);
-    setIsCodexOpen(false);
-  }, []);
-
-  const handleOpenInventory = useCallback(() => {
-    playPlotSelectSound(latestSaveRef.current.audioEnabled);
-    setIsCodexOpen(false);
-    setIsCollectionOpen(false);
-    setIsStableOpen(false);
-    setIsInventoryOpen(true);
-  }, []);
-
-  const handleCloseInventory = useCallback(() => {
-    playPlotDeselectSound(latestSaveRef.current.audioEnabled);
-    setIsInventoryOpen(false);
-  }, []);
-
-  const handleOpenCollection = useCallback(() => {
-    playPlotSelectSound(latestSaveRef.current.audioEnabled);
-    setIsCodexOpen(false);
-    setIsInventoryOpen(false);
-    setIsStableOpen(false);
-    setIsCollectionOpen(true);
-  }, []);
-
-  const handleCloseCollection = useCallback(() => {
-    playPlotDeselectSound(latestSaveRef.current.audioEnabled);
-    setIsCollectionOpen(false);
-  }, []);
-
-  const handleOpenStable = useCallback(() => {
-    playPlotSelectSound(latestSaveRef.current.audioEnabled);
-    setIsCodexOpen(false);
-    setIsInventoryOpen(false);
-    setIsCollectionOpen(false);
-    setIsStableOpen(true);
-  }, []);
-
-  const handleCloseStable = useCallback(() => {
-    playPlotDeselectSound(latestSaveRef.current.audioEnabled);
-    setIsStableOpen(false);
-  }, []);
+  }, [applyPersistResult, resetNavToDefault]);
 
   const handleAssignCreatureToStable = useCallback(
     (creatureInstanceId: string) => {
@@ -530,84 +511,94 @@ export function App() {
   const activeSequence = activeDialogue
     ? getDialogueSequence(activeDialogue.speakerId)
     : null;
+  const isRanchDialogueShowing =
+    activeSection === 'ranch' &&
+    activeSequence !== null &&
+    activeDialogue !== null &&
+    !recoveryReport;
 
   return (
     <main className="relative flex flex-col w-full h-[100dvh] overflow-hidden bg-[#1E3129]">
-      <RanchScene
-        plots={saveState.plots}
-        selectedPlotId={saveState.selectedPlotId}
-        revealingPlotIds={revealingPlotIds}
-        onSelectPlot={handleSelectPlot}
-        onClearSelection={handleClearSelection}
-      />
-
-      <HudOverlay
+      <TopHudBar
         ranchName={saveState.ranchName}
-        selectedPlot={selectedPlot}
-        plots={saveState.plots}
         ranchResourceBalance={saveState.ranchResourceBalance}
-        seeds={saveState.inventory.seeds}
-        progression={saveState.progression}
-        codex={saveState.codex}
-        ownedCreatureCount={saveState.ownedCreatures.length}
-        assignedCreatureCount={saveState.stableAssignments.length}
         narrativeStatus={narrativeStatus}
-        isDialogueActive={activeSequence !== null || recoveryReport !== null}
-        collectionNotice={collectionNotice}
+        isDialogueActive={isRanchDialogueShowing || recoveryReport !== null}
         saveWarning={saveWarning}
         audioEnabled={saveState.audioEnabled}
         justReset={justReset}
         onToggleAudio={handleToggleAudio}
-        onDeselectPlot={handleClearSelection}
         onResetSave={handleResetSave}
-        onOpenInventory={handleOpenInventory}
-        onOpenCollection={handleOpenCollection}
-        onOpenStable={handleOpenStable}
-        onOpenCodex={handleOpenCodex}
         onOpenRheaContact={handleOpenRheaContact}
-        onDismissNotice={handleDismissNotice}
         onDismissSaveWarning={handleDismissSaveWarning}
-        onPreparePlot={handlePreparePlot}
-        onPlantCrop={handlePlantCrop}
-        onAdvanceGrowth={handleAdvanceGrowth}
-        onTriggerEmergence={handleTriggerEmergence}
-        onCollectCreature={handleCollectCreature}
       />
 
-      {activeSequence && activeDialogue && !recoveryReport && (
-        <DialogueBox
-          sequence={activeSequence}
-          lineIndex={activeDialogue.lineIndex}
-          onAdvance={handleAdvanceDialogue}
-          onFinish={handleFinishDialogue}
-        />
-      )}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {activeSection === 'ranch' && (
+          <>
+            <RanchScene
+              plots={saveState.plots}
+              selectedPlotId={saveState.selectedPlotId}
+              revealingPlotIds={revealingPlotIds}
+              onSelectPlot={handleSelectPlot}
+              onClearSelection={handleClearSelection}
+            />
 
-      <CodexModal
-        isOpen={isCodexOpen}
-        codex={saveState.codex}
-        onClose={handleCloseCodex}
-      />
+            {isRanchDialogueShowing && activeSequence && activeDialogue ? (
+              <DialogueBox
+                sequence={activeSequence}
+                lineIndex={activeDialogue.lineIndex}
+                onAdvance={handleAdvanceDialogue}
+                onFinish={handleFinishDialogue}
+              />
+            ) : (
+              !recoveryReport && (
+                <RanchPlotDock
+                  selectedPlot={selectedPlot}
+                  plots={saveState.plots}
+                  seeds={saveState.inventory.seeds}
+                  progression={saveState.progression}
+                  collectionNotice={collectionNotice}
+                  onDeselectPlot={handleClearSelection}
+                  onDismissNotice={handleDismissNotice}
+                  onPreparePlot={handlePreparePlot}
+                  onPlantCrop={handlePlantCrop}
+                  onAdvanceGrowth={handleAdvanceGrowth}
+                  onTriggerEmergence={handleTriggerEmergence}
+                  onCollectCreature={handleCollectCreature}
+                />
+              )
+            )}
+          </>
+        )}
 
-      <InventoryModal
-        isOpen={isInventoryOpen}
-        saveState={saveState}
-        onClose={handleCloseInventory}
-      />
+        {activeSection === 'inventory' && (
+          <div className="flex-1 min-h-0 w-full flex justify-center px-3 py-1.5 overflow-hidden">
+            <InventoryModal isOpen saveState={saveState} />
+          </div>
+        )}
 
-      <CreatureCollectionModal
-        isOpen={isCollectionOpen}
-        saveState={saveState}
-        onClose={handleCloseCollection}
-      />
+        {activeSection === 'stable' && (
+          <div className="flex-1 min-h-0 w-full flex justify-center px-3 py-1.5 overflow-hidden">
+            <StableModal
+              isOpen
+              saveState={saveState}
+              subView={stableSubView}
+              onChangeSubView={setStableSubView}
+              onAssignCreature={handleAssignCreatureToStable}
+              onUnassignCreature={handleUnassignCreatureFromStable}
+            />
+          </div>
+        )}
 
-      <StableModal
-        isOpen={isStableOpen}
-        saveState={saveState}
-        onAssignCreature={handleAssignCreatureToStable}
-        onUnassignCreature={handleUnassignCreatureFromStable}
-        onClose={handleCloseStable}
-      />
+        {activeSection === 'codex' && (
+          <div className="flex-1 min-h-0 w-full flex justify-center px-3 py-1.5 overflow-hidden">
+            <CodexModal isOpen codex={saveState.codex} />
+          </div>
+        )}
+      </div>
+
+      <BottomNav activeSection={activeSection} onSelectSection={handleSelectSection} />
 
       <SaveRecoveryModal
         report={recoveryReport}

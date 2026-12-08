@@ -4,19 +4,26 @@ import type { ChimeraRanchSaveV7, InventoryCreatureEntry } from '../types/ranch'
 import { formatStationDisplayName, getStableSnapshot } from '../state/saveStore';
 import { CreatureVisual } from './CreatureVisual';
 
+import type { StableSubView } from '../state/navigation';
+import { CreatureCollectionModal } from './CreatureCollectionModal';
+
 type StableFilter = 'all' | 'assigned' | 'unassigned';
 
 interface StableModalProps {
   isOpen: boolean;
   saveState: ChimeraRanchSaveV7;
+  subView?: StableSubView;
+  onChangeSubView?: (view: StableSubView) => void;
   onAssignCreature: (creatureInstanceId: string) => void;
   onUnassignCreature: (creatureInstanceId: string) => void;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 export const StableModal: React.FC<StableModalProps> = ({
   isOpen,
   saveState,
+  subView = 'roster',
+  onChangeSubView,
   onAssignCreature,
   onUnassignCreature,
   onClose,
@@ -24,7 +31,7 @@ export const StableModal: React.FC<StableModalProps> = ({
   const [filter, setFilter] = useState<StableFilter>('all');
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !onClose) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -116,85 +123,121 @@ export const StableModal: React.FC<StableModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm p-3 pb-[max(14px,env(safe-area-inset-bottom))]"
-      role="dialog"
-      aria-modal="true"
+    <section
       aria-labelledby="stable-title"
-      onClick={onClose}
+      className="w-full max-w-2xl h-full flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_4px_0_#271D19] overflow-hidden"
     >
-      <div
-        className="w-full max-w-md sm:max-w-lg max-h-[84dvh] flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_6px_0_#271D19] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFD15C] border-2 border-[#271D19] text-[#271D19]">
-              <Home className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h2
-                id="stable-title"
-                className="text-base font-extrabold text-[#271D19] truncate"
-              >
-                {snapshot.canonicalStationLabel}
-              </h2>
-              <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
-                <span>{snapshot.assignedCount} Assigned</span>
-                <span aria-hidden="true"> · </span>
-                <span>{snapshot.unassignedCount} Unassigned</span>
-                <span aria-hidden="true"> · </span>
-                <span>Unlimited Space</span>
-              </p>
-            </div>
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFD15C] border-2 border-[#271D19] text-[#271D19]">
+            <Home className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h2
+              id="stable-title"
+              className="text-base font-extrabold text-[#271D19] truncate"
+            >
+              {subView === 'collection'
+                ? 'Creature Collection'
+                : snapshot.canonicalStationLabel}
+            </h2>
+            <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
+              <span>{snapshot.assignedCount} Assigned</span>
+              <span aria-hidden="true"> · </span>
+              <span>{snapshot.unassignedCount} Unassigned</span>
+              <span aria-hidden="true"> · </span>
+              <span>Unlimited Space</span>
+            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Ranch Stable"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
-        {/* Filter Tabs */}
-        <div
-          role="tablist"
-          aria-label="Filter stable creatures"
-          className="px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
-        >
-          {(
-            [
-              { id: 'all', label: `All (${snapshot.totalOwnedCount})` },
-              { id: 'assigned', label: `Assigned (${snapshot.assignedCount})` },
-              { id: 'unassigned', label: `Unassigned (${snapshot.unassignedCount})` },
-            ] as const
-          ).map((tab) => {
-            const isActive = filter === tab.id;
-            return (
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onChangeSubView && (
+            <div
+              role="group"
+              aria-label="Stable view mode"
+              className="flex items-center gap-1 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] p-0.5"
+            >
               <button
-                key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setFilter(tab.id)}
-                className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap shrink-0 tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942] ${
-                  isActive
-                    ? 'bg-[#271D19] border-[#271D19] text-[#FAF6EE]'
-                    : 'bg-[#FAF6EE] border-[#271D19]/25 text-[#271D19] hover:bg-[#EFE7D6]'
+                aria-pressed={subView === 'roster'}
+                onClick={() => onChangeSubView('roster')}
+                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
+                  subView === 'roster'
+                    ? 'bg-[#FFD15C] text-[#271D19]'
+                    : 'text-[#5D4C42] hover:text-[#271D19]'
                 }`}
               >
-                {tab.label}
+                Roster
               </button>
-            );
-          })}
-        </div>
+              <button
+                type="button"
+                aria-pressed={subView === 'collection'}
+                onClick={() => onChangeSubView('collection')}
+                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
+                  subView === 'collection'
+                    ? 'bg-[#D7EFE1] text-[#271D19]'
+                    : 'text-[#5D4C42] hover:text-[#271D19]'
+                }`}
+              >
+                Collection
+              </button>
+            </div>
+          )}
 
-        {/* Scrollable Stable Sections */}
-        <div className="p-4 flex flex-col gap-5 overflow-y-auto">
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Ranch Stable"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {subView === 'collection' ? (
+        <CreatureCollectionModal embedded isOpen saveState={saveState} />
+      ) : (
+        <>
+          {/* Filter Tabs */}
+          <div
+            role="tablist"
+            aria-label="Filter stable creatures"
+            className="px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
+          >
+            {(
+              [
+                { id: 'all', label: `All (${snapshot.totalOwnedCount})` },
+                { id: 'assigned', label: `Assigned (${snapshot.assignedCount})` },
+                { id: 'unassigned', label: `Unassigned (${snapshot.unassignedCount})` },
+              ] as const
+            ).map((tab) => {
+              const isActive = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setFilter(tab.id)}
+                  className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap shrink-0 tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942] ${
+                    isActive
+                      ? 'bg-[#271D19] border-[#271D19] text-[#FAF6EE]'
+                      : 'bg-[#FAF6EE] border-[#271D19]/25 text-[#271D19] hover:bg-[#EFE7D6]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Scrollable Stable Sections */}
+          <div className="p-4 flex-1 min-h-0 flex flex-col gap-5 overflow-y-auto">
           <p className="text-xs font-medium text-[#5D4C42] leading-snug">
             Organize your owned creatures between the Ranch Stable and unassigned roster. Unassigned creatures remain fully owned.
           </p>
@@ -272,8 +315,9 @@ export const StableModal: React.FC<StableModalProps> = ({
               )}
             </>
           )}
-        </div>
-      </div>
-    </div>
+          </div>
+        </>
+      )}
+    </section>
   );
 };

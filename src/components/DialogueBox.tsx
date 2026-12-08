@@ -25,11 +25,11 @@ export const DialogueBox: React.FC<DialogueBoxProps> = ({
       role="dialog"
       aria-modal="false"
       aria-labelledby="dialogue-speaker-name"
-      className="pointer-events-none fixed bottom-0 left-0 right-0 z-40 flex justify-center px-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+      className="shrink-0 w-full z-30 flex justify-center px-3 pb-2"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_5px_0_#271D19] p-3 sm:p-3.5 flex flex-col gap-2.5"
+        className="w-full max-w-2xl rounded-2xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_5px_0_#271D19] p-3 sm:p-3.5 flex flex-col gap-2.5"
       >
         <div className="flex items-start gap-3">
           {/* Illustrated Character Portrait */}

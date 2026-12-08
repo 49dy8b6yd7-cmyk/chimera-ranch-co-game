@@ -9,7 +9,8 @@ type CollectionFilter = 'all' | 'assigned' | 'unassigned';
 interface CreatureCollectionModalProps {
   isOpen: boolean;
   saveState: ChimeraRanchSaveV7;
-  onClose: () => void;
+  embedded?: boolean;
+  onClose?: () => void;
 }
 
 function formatCollectedDate(iso: string): string {
@@ -32,13 +33,14 @@ function formatCollectedDate(iso: string): string {
 export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = ({
   isOpen,
   saveState,
+  embedded = false,
   onClose,
 }) => {
   const [filter, setFilter] = useState<CollectionFilter>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !onClose || embedded) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -49,7 +51,7 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, embedded]);
 
   const snapshot = useMemo(() => getStableSnapshot(saveState), [saveState]);
 
@@ -71,19 +73,9 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
     }));
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm p-3 pb-[max(14px,env(safe-area-inset-bottom))]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="creature-collection-title"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md sm:max-w-lg max-h-[84dvh] flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_6px_0_#271D19] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
+  const content = (
+    <>
+      {!embedded && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#D7EFE1] border-2 border-[#271D19] text-[#271D19]">
@@ -106,51 +98,54 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Creature Collection"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Creature Collection"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
         </div>
+      )}
 
-        {/* Filter Tabs */}
-        <div
-          role="tablist"
-          aria-label="Filter owned creatures"
-          className="px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
-        >
-          {(
-            [
-              { id: 'all', label: `All (${snapshot.totalOwnedCount})` },
-              { id: 'assigned', label: `Assigned (${snapshot.assignedCount})` },
-              { id: 'unassigned', label: `Unassigned (${snapshot.unassignedCount})` },
-            ] as const
-          ).map((tab) => {
-            const isActive = filter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setFilter(tab.id)}
-                className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap shrink-0 tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942] ${
-                  isActive
-                    ? 'bg-[#271D19] border-[#271D19] text-[#FAF6EE]'
-                    : 'bg-[#FAF6EE] border-[#271D19]/25 text-[#271D19] hover:bg-[#EFE7D6]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* Filter Tabs */}
+      <div
+        role="tablist"
+        aria-label="Filter owned creatures"
+        className="px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
+      >
+        {(
+          [
+            { id: 'all', label: `All (${snapshot.totalOwnedCount})` },
+            { id: 'assigned', label: `Assigned (${snapshot.assignedCount})` },
+            { id: 'unassigned', label: `Unassigned (${snapshot.unassignedCount})` },
+          ] as const
+        ).map((tab) => {
+          const isActive = filter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setFilter(tab.id)}
+              className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap shrink-0 tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942] ${
+                isActive
+                  ? 'bg-[#271D19] border-[#271D19] text-[#FAF6EE]'
+                  : 'bg-[#FAF6EE] border-[#271D19]/25 text-[#271D19] hover:bg-[#EFE7D6]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-        {/* Owned Creature List */}
-        <div className="p-4 flex flex-col gap-3 overflow-y-auto">
+      {/* Owned Creature List */}
+      <div className="p-4 flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
           <p className="text-xs font-medium text-[#5D4C42] leading-snug">
             Every individually owned creature on your ranch. Codex entries track species discovery separately.
           </p>
@@ -262,7 +257,19 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
             })
           )}
         </div>
-      </div>
-    </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{content}</div>;
+  }
+
+  return (
+    <section
+      aria-labelledby="creature-collection-title"
+      className="w-full max-w-2xl h-full flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_4px_0_#271D19] overflow-hidden"
+    >
+      {content}
+    </section>
   );
 };

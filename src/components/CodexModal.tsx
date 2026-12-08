@@ -7,12 +7,12 @@ import { CreatureVisual } from './CreatureVisual';
 interface CodexModalProps {
   isOpen: boolean;
   codex: Record<CreatureSpeciesId, CodexCreatureEntry>;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 export const CodexModal: React.FC<CodexModalProps> = ({ isOpen, codex, onClose }) => {
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !onClose) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -37,33 +37,27 @@ export const CodexModal: React.FC<CodexModalProps> = ({ isOpen, codex, onClose }
   ).length;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm p-3 pb-[max(14px,env(safe-area-inset-bottom))]"
-      role="dialog"
-      aria-modal="true"
+    <section
       aria-labelledby="codex-title"
-      onClick={onClose}
+      className="w-full max-w-2xl h-full flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_4px_0_#271D19] overflow-hidden"
     >
-      <div
-        className="w-full max-w-md max-h-[82dvh] flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_6px_0_#271D19] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Codex Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFD15C] border-2 border-[#271D19] text-[#271D19]">
-              <BookOpen className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h2 id="codex-title" className="text-base font-extrabold text-[#271D19] truncate">
-                Creature Codex
-              </h2>
-              <p className="text-xs font-medium text-[#5D4C42] tabular-nums">
-                {unlockedCount} of {entries.length} Recorded
-              </p>
-            </div>
+      {/* Codex Header */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFD15C] border-2 border-[#271D19] text-[#271D19]">
+            <BookOpen className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="codex-title" className="text-base font-extrabold text-[#271D19] truncate">
+              Creature Codex
+            </h2>
+            <p className="text-xs font-medium text-[#5D4C42] tabular-nums">
+              {unlockedCount} of {entries.length} Recorded
+            </p>
           </div>
+        </div>
 
+        {onClose && (
           <button
             type="button"
             onClick={onClose}
@@ -72,10 +66,11 @@ export const CodexModal: React.FC<CodexModalProps> = ({ isOpen, codex, onClose }
           >
             <X className="h-5 w-5" />
           </button>
-        </div>
+        )}
+      </div>
 
-        {/* Codex Entry Cards */}
-        <div className="p-4 flex flex-col gap-3 overflow-y-auto">
+      {/* Codex Entry Cards */}
+      <div className="p-4 flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
           {entries.map((entry) => {
             const isCollected = entry.unlocked && entry.timesCollected > 0;
             return (
@@ -138,8 +133,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ isOpen, codex, onClose }
               Emerge and collect creatures on ranch plots to record them in your Codex.
             </p>
           )}
-        </div>
       </div>
-    </div>
+    </section>
   );
 };

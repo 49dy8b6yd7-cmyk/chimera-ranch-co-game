@@ -9,7 +9,7 @@ type InventoryCategoryFilter = 'all' | 'seeds' | 'materials' | 'creatures' | 're
 interface InventoryModalProps {
   isOpen: boolean;
   saveState: ChimeraRanchSaveV7;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 const FILTER_TABS: ReadonlyArray<{ id: InventoryCategoryFilter; label: string }> = [
@@ -28,7 +28,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   const [activeCategory, setActiveCategory] = useState<InventoryCategoryFilter>('all');
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !onClose) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -53,42 +53,36 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   const showResources = activeCategory === 'all' || activeCategory === 'resources';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm p-3 pb-[max(14px,env(safe-area-inset-bottom))]"
-      role="dialog"
-      aria-modal="true"
+    <section
       aria-labelledby="inventory-title"
-      onClick={onClose}
+      className="w-full max-w-2xl h-full flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_4px_0_#271D19] overflow-hidden"
     >
-      <div
-        className="w-full max-w-md sm:max-w-lg max-h-[84dvh] flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_6px_0_#271D19] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Inventory Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#9CE4C4] border-2 border-[#271D19] text-[#271D19]">
-              <Backpack className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h2
-                id="inventory-title"
-                className="text-base font-extrabold text-[#271D19] truncate"
-              >
-                Ranch Inventory
-              </h2>
-              <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
-                <span>{snapshot.totalSeedCount} Seeds</span>
-                <span aria-hidden="true"> · </span>
-                <span>{snapshot.totalOwnedCreatures} Owned</span>
-                <span aria-hidden="true"> · </span>
-                <span>
-                  {snapshot.resources.balance} {snapshot.resources.name}
-                </span>
-              </p>
-            </div>
+      {/* Inventory Header */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#9CE4C4] border-2 border-[#271D19] text-[#271D19]">
+            <Backpack className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h2
+              id="inventory-title"
+              className="text-base font-extrabold text-[#271D19] truncate"
+            >
+              Ranch Inventory
+            </h2>
+            <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
+              <span>{snapshot.totalSeedCount} Seeds</span>
+              <span aria-hidden="true"> · </span>
+              <span>{snapshot.totalOwnedCreatures} Owned</span>
+              <span aria-hidden="true"> · </span>
+              <span>
+                {snapshot.resources.balance} {snapshot.resources.name}
+              </span>
+            </p>
           </div>
+        </div>
 
+        {onClose && (
           <button
             type="button"
             onClick={onClose}
@@ -97,7 +91,8 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           >
             <X className="h-5 w-5" />
           </button>
-        </div>
+        )}
+      </div>
 
         {/* Category Filter Tabs */}
         <div
@@ -127,7 +122,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         </div>
 
         {/* Scrollable Category Sections */}
-        <div className="p-4 flex flex-col gap-5 overflow-y-auto">
+        <div className="p-4 flex-1 min-h-0 flex flex-col gap-5 overflow-y-auto">
           {/* 1. Seeds */}
           {showSeeds && (
             <section aria-labelledby="inventory-section-seeds" className="flex flex-col gap-2.5">
@@ -399,7 +394,6 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             </section>
           )}
         </div>
-      </div>
-    </div>
+    </section>
   );
 };
