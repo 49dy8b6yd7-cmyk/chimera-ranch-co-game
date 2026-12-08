@@ -2099,8 +2099,18 @@ export function assignOwnedCreatureToStation(
     return null;
   }
 
+  const existingAssignmentIds = new Set(
+    save.stableAssignments.map((entry) => entry.assignmentId)
+  );
+  let seq = save.stableAssignments.length + 1;
+  let assignmentId = `assign-${creatureInstanceId}-${Date.now()}-${save.saveSequence}-${seq}`;
+  while (existingAssignmentIds.has(assignmentId)) {
+    seq += 1;
+    assignmentId = `assign-${creatureInstanceId}-${Date.now()}-${save.saveSequence}-${seq}`;
+  }
+
   const assignment: StableAssignmentRecord = {
-    assignmentId: `assign-${creatureInstanceId}-${Date.now()}`,
+    assignmentId,
     creatureInstanceId,
     stationId: trimmedStation,
     assignedAt: new Date().toISOString(),
