@@ -40,7 +40,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               aria-label={item.ariaLabel}
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectSection(item.id)}
-              className={`min-h-[50px] px-1.5 py-1 rounded-xl border-2 flex flex-col items-center justify-center gap-0.5 transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942] ${
+              className={`min-w-0 min-h-[50px] px-1.5 py-1 rounded-xl border-2 flex flex-col items-center justify-center gap-0.5 transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942] ${
                 isActive
                   ? 'bg-[#FFD15C] border-[#271D19] shadow-[0_2px_0_#271D19] text-[#271D19]'
                   : 'bg-[#EFE7D6]/75 border-[#271D19]/15 text-[#43362F] hover:bg-[#EFE7D6] hover:border-[#271D19]/35 active:scale-95'

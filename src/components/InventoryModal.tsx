@@ -1,8 +1,33 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Backpack, Lock, PackageOpen, Sprout, X } from 'lucide-react';
+import {
+  Backpack,
+  Flame,
+  Lock,
+  Mountain,
+  PackageOpen,
+  Shield,
+  Sparkles,
+  Sprout,
+  X,
+} from 'lucide-react';
 import type { ChimeraRanchSaveV8 } from '../types/ranch';
 import { formatWorkStationDisplayName, getInventorySnapshotV8 } from '../state/saveV8Store';
 import { CreatureVisual } from './CreatureVisual';
+
+function renderMaterialIcon(iconKey?: string) {
+  switch (iconKey) {
+    case 'sparkles':
+      return <Sparkles className="h-4.5 w-4.5 text-[#271D19]" />;
+    case 'mountain':
+      return <Mountain className="h-4.5 w-4.5 text-[#271D19]" />;
+    case 'shield':
+      return <Shield className="h-4.5 w-4.5 text-[#271D19]" />;
+    case 'flame':
+      return <Flame className="h-4.5 w-4.5 text-[#271D19]" />;
+    default:
+      return <PackageOpen className="h-4.5 w-4.5 text-[#271D19]" />;
+  }
+}
 
 type InventoryCategoryFilter = 'all' | 'seeds' | 'materials' | 'creatures' | 'resources';
 
@@ -58,26 +83,24 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       className="w-full max-w-2xl h-full flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_4px_0_#271D19] overflow-hidden"
     >
       {/* Inventory Header */}
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#9CE4C4] border-2 border-[#271D19] text-[#271D19]">
             <Backpack className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <h2
               id="inventory-title"
-              className="text-base font-extrabold text-[#271D19] truncate"
+              className="text-sm sm:text-base font-extrabold text-[#271D19] truncate"
             >
               Ranch Inventory
             </h2>
-            <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
+            <p className="text-[11px] sm:text-xs font-medium text-[#5D4C42] truncate tabular-nums">
               <span>{snapshot.totalSeedCount} Seeds</span>
               <span aria-hidden="true"> · </span>
-              <span>{snapshot.totalOwnedCreatures} Owned</span>
+              <span>{snapshot.totalMaterialCount} Materials</span>
               <span aria-hidden="true"> · </span>
-              <span>
-                {snapshot.resources.balance} {snapshot.resources.name}
-              </span>
+              <span>{snapshot.totalOwnedCreatures} Creatures</span>
             </p>
           </div>
         </div>
@@ -98,7 +121,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         <div
           role="tablist"
           aria-label="Inventory categories"
-          className="px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
+          className="px-3 sm:px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
         >
           {FILTER_TABS.map((tab) => {
             const isActive = activeCategory === tab.id;
@@ -122,7 +145,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         </div>
 
         {/* Scrollable Category Sections */}
-        <div className="p-4 flex-1 min-h-0 flex flex-col gap-5 overflow-y-auto">
+        <div className="p-3 sm:p-4 flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto">
           {/* 1. Seeds */}
           {showSeeds && (
             <section aria-labelledby="inventory-section-seeds" className="flex flex-col gap-2.5">
@@ -210,7 +233,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           {showMaterials && (
             <section
               aria-labelledby="inventory-section-materials"
-              className="flex flex-col gap-2.5"
+              className="flex flex-col gap-2"
             >
               <div className="flex items-baseline justify-between gap-2">
                 <h3
@@ -224,41 +247,52 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 </span>
               </div>
 
-              {snapshot.materials.length === 0 ? (
-                <div className="rounded-2xl bg-[#EFE7D6]/55 border-2 border-[#271D19]/15 px-3.5 py-3 flex items-start gap-3">
-                  <span
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E2D8C4] border-2 border-[#271D19]/30 text-[#5D4C42]"
-                    aria-hidden="true"
-                  >
-                    <PackageOpen className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[#271D19]">
-                      No materials owned yet
-                    </p>
-                    <p className="text-xs font-medium text-[#5D4C42] leading-relaxed mt-0.5">
-                      Crafting and ranch materials are currently empty and will appear here as future operations introduce them.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {snapshot.materials.map((material) => (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {snapshot.materials.map((material) => {
+                  const hasStock = material.quantity > 0;
+                  return (
                     <div
                       key={material.materialId}
                       data-inventory-material={material.materialId}
-                      className="flex items-center justify-between gap-3 rounded-2xl bg-[#EFE7D6]/75 border-2 border-[#271D19]/20 px-3 py-2.5"
+                      className={`flex items-center justify-between gap-2.5 rounded-2xl border-2 px-3 py-2.5 ${
+                        hasStock
+                          ? 'bg-[#EFE7D6]/85 border-[#271D19]/25'
+                          : 'bg-[#E8DFCE]/55 border-[#271D19]/15'
+                      }`}
                     >
-                      <p className="text-sm font-extrabold text-[#271D19] truncate">
-                        {material.name}
-                      </p>
-                      <p className="text-base font-extrabold text-[#271D19] tabular-nums shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#271D19]"
+                          style={{
+                            backgroundColor: hasStock
+                              ? material.palettePrimary ?? '#EFE7D6'
+                              : '#D2C8B6',
+                          }}
+                          aria-hidden="true"
+                        >
+                          {renderMaterialIcon(material.iconKey)}
+                        </span>
+
+                        <div className="min-w-0">
+                          <p className="text-sm font-extrabold text-[#271D19] truncate">
+                            {material.name}
+                          </p>
+                          <p className="text-[11px] font-medium text-[#5D4C42] truncate">
+                            {material.sourceStationName ?? 'Stored material'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p
+                        className="text-base font-extrabold text-[#271D19] tabular-nums shrink-0"
+                        aria-label={`${material.name} count: ${material.quantity}`}
+                      >
                         {material.quantity}
                       </p>
                     </div>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </section>
           )}
 

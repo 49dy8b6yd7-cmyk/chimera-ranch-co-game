@@ -115,7 +115,7 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
       <div
         role="tablist"
         aria-label="Filter owned creatures"
-        className="px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
+        className="px-3 sm:px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
       >
         {(
           [
@@ -145,7 +145,7 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
       </div>
 
       {/* Owned Creature List */}
-      <div className="p-4 flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
+      <div className="p-3 sm:p-4 flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto">
           <p className="text-xs font-medium text-[#5D4C42] leading-snug">
             Every individually owned creature on your ranch. Codex entries track species discovery separately.
           </p>
@@ -180,9 +180,9 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
                   data-collection-creature-id={creature.instanceId}
                   className="rounded-2xl bg-[#EFE7D6]/75 border-2 border-[#271D19]/20 p-3 flex flex-col gap-2.5"
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-2.5 sm:gap-3">
                     {/* Portrait */}
-                    <div className="h-18 w-18 sm:h-20 sm:w-20 shrink-0 rounded-2xl border-2 border-[#271D19] bg-[#D7EFE1] overflow-hidden flex items-center justify-center">
+                    <div className="h-14 w-14 sm:h-18 sm:w-18 shrink-0 rounded-2xl border-2 border-[#271D19] bg-[#D7EFE1] overflow-hidden flex items-center justify-center">
                       <svg viewBox="0 0 110 92" className="w-full h-full" aria-hidden="true">
                         <ellipse cx="55" cy="77" rx="36" ry="10" fill="#7BB661" />
                         <CreatureVisual creatureId={creature.speciesId} cx={55} cy={75} />
@@ -190,12 +190,12 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
                     </div>
 
                     {/* Individual Details */}
-                    <div className="min-w-0 flex-1 flex flex-col gap-1">
+                    <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                       <p className="text-sm sm:text-base font-extrabold text-[#271D19] leading-tight truncate">
                         {creature.name}
                       </p>
 
-                      <p className="text-xs font-bold text-[#4B7E36] truncate tabular-nums">
+                      <p className="text-xs font-bold text-[#4B7E36] tabular-nums leading-snug">
                         <span>Species: {creature.speciesName}</span>
                         <span aria-hidden="true"> · </span>
                         <span>Bond Lv{creature.bondLevel}</span>

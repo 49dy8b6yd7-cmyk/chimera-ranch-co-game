@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RanchScene } from './components/RanchScene';
-import { TopHudBar, RanchPlotDock, type CollectionNotice } from './components/HudOverlay';
+import {
+  TopHudBar,
+  RanchPlotDock,
+  type CollectionNotice,
+  type ProducedMaterialSummaryItem,
+} from './components/HudOverlay';
 import { CodexModal } from './components/CodexModal';
 import { InventoryModal } from './components/InventoryModal';
 import { StableModal } from './components/StableModal';
@@ -61,7 +66,7 @@ import type {
 } from './types/ranch';
 
 const REVEAL_DURATION_MS = 620;
-const NOTICE_DURATION_MS = 3800;
+const NOTICE_DURATION_MS = 4600;
 const RHEA_CONTACT_DELAY_MS = 850;
 
 interface ActiveDialogueState {
@@ -342,11 +347,29 @@ export function App() {
       (id) => getCropDefinition(id).name
     );
 
+    const materialTotalsMap = new Map<string, ProducedMaterialSummaryItem>();
+    for (const output of result.productionOutputs) {
+      const existing = materialTotalsMap.get(output.materialId);
+      if (existing) {
+        existing.quantity += output.quantity;
+      } else {
+        materialTotalsMap.set(output.materialId, {
+          materialId: output.materialId,
+          materialName: output.materialName,
+          quantity: output.quantity,
+        });
+      }
+    }
+    const materialsProduced = Array.from(materialTotalsMap.values()).filter(
+      (entry) => entry.quantity > 0
+    );
+
     setCollectionNotice({
       creatureName: result.creatureName,
       rewardAmount: result.rewardAmount,
       returnedSeedCropName: returnedCropName,
       newlyUnlockedCropNames: unlockedNewNames,
+      materialsProduced,
       careRefreshed: result.careBatchRefreshed && result.refreshedCreatureCount > 0,
       refreshedCreatureCount: result.refreshedCreatureCount,
     });
@@ -690,13 +713,13 @@ export function App() {
         )}
 
         {activeSection === 'inventory' && (
-          <div className="flex-1 min-h-0 w-full flex justify-center px-3 py-1.5 overflow-hidden">
+          <div className="flex-1 min-h-0 w-full flex justify-center px-2.5 sm:px-3 py-1.5 overflow-hidden">
             <InventoryModal isOpen saveState={saveState} />
           </div>
         )}
 
         {activeSection === 'stable' && (
-          <div className="flex-1 min-h-0 w-full flex justify-center px-3 py-1.5 overflow-hidden">
+          <div className="flex-1 min-h-0 w-full flex justify-center px-2.5 sm:px-3 py-1.5 overflow-hidden">
             <StableModal
               isOpen
               saveState={saveState}
@@ -713,7 +736,7 @@ export function App() {
         )}
 
         {activeSection === 'codex' && (
-          <div className="flex-1 min-h-0 w-full flex justify-center px-3 py-1.5 overflow-hidden">
+          <div className="flex-1 min-h-0 w-full flex justify-center px-2.5 sm:px-3 py-1.5 overflow-hidden">
             <CodexModal isOpen codex={saveState.codex} />
           </div>
         )}

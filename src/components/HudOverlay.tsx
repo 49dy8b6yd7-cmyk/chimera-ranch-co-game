@@ -30,11 +30,18 @@ import {
 } from '../state/saveV8Store';
 import { useOnlineStatus, usePWAInstall } from '../offline/useOfflineAndInstall';
 
+export interface ProducedMaterialSummaryItem {
+  materialId: string;
+  materialName: string;
+  quantity: number;
+}
+
 export interface CollectionNotice {
   creatureName: string;
   rewardAmount: number;
   returnedSeedCropName?: string;
   newlyUnlockedCropNames?: string[];
+  materialsProduced?: ProducedMaterialSummaryItem[];
   careRefreshed?: boolean;
   refreshedCreatureCount?: number;
 }
@@ -130,8 +137,8 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
 
   return (
     <>
-      <header className="shrink-0 w-full z-30 flex flex-col items-center px-3 pt-[max(10px,env(safe-area-inset-top))] pb-1.5">
-        <div className="w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-1.5 flex flex-col gap-1">
+      <header className="shrink-0 w-full z-30 flex flex-col items-center px-2.5 sm:px-3 pt-[max(8px,env(safe-area-inset-top))] pb-1">
+        <div className="w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3 sm:px-3.5 py-1.5 flex flex-col gap-1">
           {/* Row 1: Title & Utility Controls */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -383,20 +390,22 @@ export const RanchPlotDock: React.FC<RanchPlotDockProps> = ({
     selectedPlot.creature.collected === false;
 
   return (
-    <div className="shrink-0 w-full z-30 flex flex-col items-center gap-2 px-3 pb-2">
+    <div className="shrink-0 w-full z-30 flex flex-col items-center gap-2 px-2.5 sm:px-3 pb-2">
       {/* Non-blocking Collection & Reward Confirmation Banner */}
       {collectionNotice && (
         <div
           role="status"
           aria-live="polite"
-          className="w-full max-w-2xl rounded-2xl bg-[#D7EFE1] border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3.5 py-2 flex items-center justify-between gap-2.5"
+          data-testid="ranch-collection-notice"
+          className="w-full max-w-2xl rounded-2xl bg-[#D7EFE1] border-2 border-[#271D19] shadow-[0_3px_0_#271D19] px-3 sm:px-3.5 py-2 flex items-start justify-between gap-2"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-[#3B732B]" />
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-extrabold text-[#271D19] truncate tabular-nums">
-                <span>Collected {collectionNotice.creatureName}</span>
-                <span aria-hidden="true"> · </span>
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-[#3B732B] mt-0.5" />
+            <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+              <p className="text-xs sm:text-sm font-extrabold text-[#271D19] leading-snug">
+                Collected {collectionNotice.creatureName}
+              </p>
+              <p className="text-[11px] sm:text-xs font-bold text-[#271D19] leading-snug tabular-nums">
                 <span>
                   +{collectionNotice.rewardAmount} {RANCH_RESOURCE_NAME}
                 </span>
@@ -407,18 +416,30 @@ export const RanchPlotDock: React.FC<RanchPlotDockProps> = ({
                   </>
                 )}
               </p>
+              {collectionNotice.materialsProduced &&
+                collectionNotice.materialsProduced.length > 0 && (
+                  <p
+                    data-testid="ranch-production-notice"
+                    className="text-[11px] font-bold text-[#3B732B] leading-snug tabular-nums"
+                  >
+                    Produced:{' '}
+                    {collectionNotice.materialsProduced
+                      .map((entry) => `+${entry.quantity} ${entry.materialName}`)
+                      .join(' · ')}
+                  </p>
+                )}
               {collectionNotice.newlyUnlockedCropNames &&
                 collectionNotice.newlyUnlockedCropNames.length > 0 && (
-                  <p className="text-[11px] font-bold text-[#3B732B] truncate">
-                    Unlocked {collectionNotice.newlyUnlockedCropNames.join(', ')} (+1 Starter Seed)!
+                  <p className="text-[11px] font-bold text-[#3B732B] leading-snug">
+                    Unlocked {collectionNotice.newlyUnlockedCropNames.join(', ')} (+1 Seed)
                   </p>
                 )}
               {collectionNotice.careRefreshed && (
                 <p
                   data-testid="ranch-care-refresh-notice"
-                  className="text-[11px] font-bold text-[#2F6A62] truncate"
+                  className="text-[11px] font-bold text-[#2F6A62] leading-snug"
                 >
-                  Harvest batch complete · Creature care refreshed in Stable
+                  Batch complete · Care refreshed in Stable
                   {typeof collectionNotice.refreshedCreatureCount === 'number' &&
                   collectionNotice.refreshedCreatureCount > 0
                     ? ` (${collectionNotice.refreshedCreatureCount})`
@@ -431,7 +452,7 @@ export const RanchPlotDock: React.FC<RanchPlotDockProps> = ({
             type="button"
             onClick={onDismissNotice}
             aria-label="Dismiss collection confirmation"
-            className="min-h-[44px] min-w-[44px] -my-2 -mr-1 inline-flex items-center justify-center rounded-xl text-[#271D19] hover:bg-[#C2E5D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+            className="min-h-[44px] min-w-[44px] -my-1.5 -mr-1 inline-flex items-center justify-center rounded-xl text-[#271D19] hover:bg-[#C2E5D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -440,7 +461,7 @@ export const RanchPlotDock: React.FC<RanchPlotDockProps> = ({
 
       <div
         aria-live="polite"
-        className="w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3.5 py-2.5 flex flex-col gap-2"
+        className="w-full max-w-2xl rounded-2xl bg-[#FAF6EE]/95 backdrop-blur-md border-2 border-[#271D19] shadow-[0_4px_0_#271D19] px-3 sm:px-3.5 py-2.5 flex flex-col gap-2"
       >
         {selectedPlot ? (
           <>
@@ -540,9 +561,9 @@ export const RanchPlotDock: React.FC<RanchPlotDockProps> = ({
                         >
                           {isUnlocked
                             ? seedCount > 0
-                              ? `Plant · ${seedCount} ${seedCount === 1 ? 'seed' : 'seeds'}`
-                              : '0 seeds · Harvest to regain'
-                            : `Locked · ${progression.lifetimeSuccessfulCollections}/${cropDef.unlockRequirementCollections} collected`}
+                              ? `${seedCount} ${seedCount === 1 ? 'seed' : 'seeds'}`
+                              : '0 seeds'
+                            : `Locked (${progression.lifetimeSuccessfulCollections}/${cropDef.unlockRequirementCollections})`}
                         </span>
                       </span>
                     </button>

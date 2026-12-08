@@ -377,28 +377,29 @@ runTest('Unassigns cleanly, switches stations atomically (empty & explicit swap)
 // 4. HARVEST ISOLATION & NO M3-M5 SCOPE LEAKAGE
 // =========================================================================
 
-runTest('M2 v8 harvests preserve +10 resource, renewable seeds, and keep care/workCycle/materials dormant until M3-M5', () => {
+runTest('M2 v8 harvests preserve +10 resource, renewable seeds, initial creature fields, and activate M4 production only for assigned workers', () => {
   resetMockStorage();
   let save = storeV8.loadV8SaveWithReport().save;
 
-  // Harvest #1 and assign worker #1 to Convergence Anchor
+  // Harvest #1 with 0 workers assigned: materials remain empty, resource +10, careReady=true
   const h1 = runV8HarvestCycle(save, 'plot-01', 'convergence_sprout');
   save = h1.nextSave;
   const workerId = h1.ownedCreature.instanceId;
   assert.equal(h1.ownedCreature.careCount, 0);
   assert.equal(h1.ownedCreature.careReady, true);
   assert.equal(h1.ownedCreature.workCycleCounter, 0);
+  assert.deepEqual(save.inventory.materials, {});
 
   save = storeV8.assignCreatureToWorkStation(save, workerId, 'convergence_anchor').nextSave;
 
-  // Subsequent harvest #2 while worker is active must NOT alter worker care/workCycle/materials in M2
+  // Subsequent harvest #2 while worker is active triggers 1 production cycle (+2 Aether Dust) and preserves +10 resource & careCount=0
   save = runV8HarvestCycle(save, 'plot-02', 'mandrake_root').nextSave;
   const activeWorker = save.ownedCreatures.find((c) => c.instanceId === workerId);
   assert.equal(activeWorker?.assignedStationId, 'convergence_anchor');
   assert.equal(activeWorker?.careCount, 0);
   assert.equal(activeWorker?.careReady, true);
-  assert.equal(activeWorker?.workCycleCounter, 0);
-  assert.deepEqual(save.inventory.materials, {});
+  assert.equal(activeWorker?.workCycleCounter, 1);
+  assert.equal(save.inventory.materials.aether_dust, 2);
   assert.equal(save.ranchResourceBalance, 20);
   assert.equal(save.inventory.ranchResource, 20);
 });

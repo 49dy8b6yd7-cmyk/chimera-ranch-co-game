@@ -24,6 +24,12 @@
     background-color: #243b32;
     color: #231c18;
   }
+
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }
 
 @keyframes plot-select-pop {

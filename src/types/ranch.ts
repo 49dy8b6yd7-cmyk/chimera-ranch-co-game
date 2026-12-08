@@ -136,6 +136,7 @@ export interface OwnedCreatureRecordV8 {
   careCount: number;
   careReady: boolean;
   workCycleCounter: number;
+  nativeBonusCycleCounter?: number;
 }
 
 export interface StableAssignmentRecord {
@@ -354,6 +355,21 @@ export interface AtomicHarvestResult {
     | 'persistence_failed';
 }
 
+export interface ProductionYieldEntry {
+  creatureInstanceId: string;
+  creatureName: string;
+  speciesId: CreatureSpeciesId;
+  stationId: WorkStationId;
+  stationName: string;
+  materialId: MaterialId;
+  materialName: string;
+  quantity: number;
+  isNativeAffinity: boolean;
+  bondLevel: CreatureBondLevel;
+  alternatingBonusAwarded: boolean;
+  workCycleNumber: number;
+}
+
 export interface AtomicHarvestResultV8 {
   ok: boolean;
   nextSave: ChimeraRanchSaveV8;
@@ -366,6 +382,8 @@ export interface AtomicHarvestResultV8 {
   rewardAmount: number;
   careBatchRefreshed: boolean;
   refreshedCreatureCount: number;
+  productionOutputs: ProductionYieldEntry[];
+  totalMaterialsProduced: number;
   persisted: boolean;
   warning: string | null;
   errorReason?:
@@ -391,6 +409,11 @@ export interface InventoryMaterialEntry {
   materialId: string;
   name: string;
   quantity: number;
+  iconKey?: string;
+  palettePrimary?: string;
+  paletteAccent?: string;
+  sourceStationName?: string;
+  isRegisteredMaterial?: boolean;
 }
 
 export interface InventoryCreatureEntry {
@@ -422,6 +445,7 @@ export interface InventoryCreatureEntryV8 {
   careReady: boolean;
   bondLevel: CreatureBondLevel;
   workCycleCounter: number;
+  nativeBonusCycleCounter: number;
 }
 
 export interface InventoryResourceSummary {

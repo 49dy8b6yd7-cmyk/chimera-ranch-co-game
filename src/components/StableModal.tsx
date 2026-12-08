@@ -27,6 +27,7 @@ import type {
 import {
   CREATURE_NICKNAME_MAX_LENGTH,
   formatWorkStationDisplayName,
+  getCreatureStationYieldPreview,
   getStableSnapshotV8,
 } from '../state/saveV8Store';
 import { CreatureVisual } from './CreatureVisual';
@@ -271,6 +272,10 @@ export const StableModal: React.FC<StableModalProps> = ({
     const eligibleWorkers = snapshot.creatures.filter(
       (creature) => creature.assignedStationId !== station.stationId
     );
+    const workerYieldPreview =
+      station.unlocked && station.worker
+        ? getCreatureStationYieldPreview(station.worker, station.stationId)
+        : null;
 
     return (
       <article
@@ -278,7 +283,7 @@ export const StableModal: React.FC<StableModalProps> = ({
         data-work-station-id={station.stationId}
         data-station-unlocked={station.unlocked ? 'true' : 'false'}
         data-station-occupied={station.occupied ? 'true' : 'false'}
-        className={`rounded-2xl border-2 p-3 flex flex-col gap-2.5 ${
+        className={`rounded-2xl border-2 p-2.5 sm:p-3 flex flex-col gap-2 ${
           !station.unlocked
             ? 'bg-[#E8DFCE]/55 border-[#271D19]/15'
             : station.occupied
@@ -286,89 +291,54 @@ export const StableModal: React.FC<StableModalProps> = ({
             : 'bg-[#EFE7D6]/80 border-[#271D19]/25'
         }`}
       >
-        {/* Station Top Row */}
-        <div className="flex items-start gap-3">
+        {/* Compact Station Summary */}
+        <div className="flex items-start gap-2.5">
           <span
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#271D19] text-[#271D19]"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#271D19] text-[#271D19]"
             style={{
               backgroundColor: station.unlocked ? station.palettePrimary : '#D2C8B6',
             }}
             aria-hidden="true"
           >
             {station.unlocked ? (
-              renderStationIcon(station.iconKey, 'h-5 w-5')
+              renderStationIcon(station.iconKey, 'h-4.5 w-4.5')
             ) : (
-              <Lock className="h-4.5 w-4.5 text-[#5D4C42]" />
+              <Lock className="h-4 w-4 text-[#5D4C42]" />
             )}
           </span>
 
           <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-            <p className="text-sm font-extrabold text-[#271D19] truncate">
-              {station.name}
-            </p>
-            <p
-              className={`text-xs font-bold tabular-nums truncate ${
-                !station.unlocked
-                  ? 'text-[#5D4C42]'
-                  : station.occupied
-                  ? 'text-[#3B732B]'
-                  : 'text-[#6A574A]'
-              }`}
-            >
-              {!station.unlocked ? (
-                <span>
-                  Locked · Requires {station.unlockRequirementCollections}{' '}
-                  {station.unlockRequirementCollections === 1
-                    ? 'collection'
-                    : 'collections'}{' '}
-                  ({station.currentCollections}/{station.unlockRequirementCollections})
-                </span>
-              ) : station.occupied && station.worker ? (
-                <span>
-                  Active · {station.worker.name} ·{' '}
-                  {station.isAffinityMatch ? 'Matches affinity' : 'Off-affinity'}
-                </span>
-              ) : (
-                <span>Unlocked · Empty slot</span>
-              )}
-            </p>
-            <p className="text-xs font-medium text-[#43362F] leading-snug">
-              {station.description}
-            </p>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-sm font-extrabold text-[#271D19] truncate">
+                {station.name}
+              </p>
+              <span className="text-[11px] font-bold text-[#5D4C42] whitespace-nowrap shrink-0">
+                {station.materialName}
+              </span>
+            </div>
+
+            {!station.unlocked ? (
+              <p className="text-xs font-bold text-[#5D4C42] tabular-nums leading-snug">
+                Locked · Needs {station.unlockRequirementCollections}{' '}
+                {station.unlockRequirementCollections === 1 ? 'collection' : 'collections'} (
+                {station.currentCollections}/{station.unlockRequirementCollections})
+              </p>
+            ) : station.occupied && station.worker && workerYieldPreview ? (
+              <p
+                data-station-production-preview={station.stationId}
+                className="text-xs font-bold text-[#3B732B] tabular-nums leading-snug"
+              >
+                {station.worker.name} · Bond Lv{station.worker.bondLevel} · +
+                {workerYieldPreview.nextYieldQuantity} {station.materialName}/harvest (
+                {station.isAffinityMatch ? 'Native' : 'Off-affinity'})
+              </p>
+            ) : (
+              <p className="text-xs font-medium text-[#5D4C42] leading-snug">
+                Empty · Produces {station.materialName} (+2 native / +1 any)
+              </p>
+            )}
           </div>
         </div>
-
-        {/* Occupied Worker Summary */}
-        {station.unlocked && station.worker && (
-          <div className="rounded-xl bg-[#FAF6EE]/90 border border-[#271D19]/18 p-2.5 flex items-center gap-2.5">
-            <div className="h-12 w-12 shrink-0 rounded-xl border-2 border-[#271D19] bg-[#D7EFE1] overflow-hidden flex items-center justify-center">
-              <svg viewBox="0 0 110 92" className="w-full h-full" aria-hidden="true">
-                <ellipse cx="55" cy="77" rx="36" ry="10" fill="#7BB661" />
-                <CreatureVisual creatureId={station.worker.speciesId} cx={55} cy={75} />
-              </svg>
-            </div>
-            <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-              <p className="text-xs font-extrabold text-[#271D19] truncate">
-                {station.worker.name}
-                {station.worker.name !== station.worker.speciesName && (
-                  <span className="font-semibold text-[#5D4C42]">
-                    {' '}
-                    ({station.worker.speciesName})
-                  </span>
-                )}
-              </p>
-              <p className="text-[11px] font-semibold text-[#5D4C42] truncate tabular-nums">
-                <span>Bond Lv{station.worker.bondLevel}</span>
-                <span aria-hidden="true"> · </span>
-                <span>
-                  {station.worker.careReady ? 'Care Ready' : 'Refreshes Next Batch'}
-                </span>
-                <span aria-hidden="true"> · </span>
-                <span>Native: {station.worker.nativeAffinityName}</span>
-              </p>
-            </div>
-          </div>
-        )}
 
         {/* Station Actions */}
         {station.unlocked && (
@@ -382,7 +352,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                   ? `Switch worker at ${station.name}`
                   : `Assign worker to ${station.name}`
               }
-              className={`flex-1 min-w-[140px] min-h-[44px] px-3 rounded-xl border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:translate-y-[1px] active:shadow-none transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
+              className={`flex-1 min-w-[120px] min-h-[44px] px-3 rounded-xl border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:translate-y-[1px] active:shadow-none transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
                 station.occupied
                   ? 'bg-[#FAF6EE] text-[#271D19] hover:bg-[#EFE7D6]'
                   : 'bg-[#FFD15C] text-[#271D19] hover:bg-[#F7C548]'
@@ -391,12 +361,12 @@ export const StableModal: React.FC<StableModalProps> = ({
               {station.occupied ? (
                 <>
                   <ArrowRightLeft className="h-4 w-4 shrink-0" />
-                  <span>{isPickerOpen ? 'Close Picker' : 'Switch Worker'}</span>
+                  <span>{isPickerOpen ? 'Close' : 'Switch'}</span>
                 </>
               ) : (
                 <>
                   <Users className="h-4 w-4 shrink-0" />
-                  <span>{isPickerOpen ? 'Close Picker' : 'Assign Worker'}</span>
+                  <span>{isPickerOpen ? 'Close' : 'Assign'}</span>
                 </>
               )}
             </button>
@@ -409,7 +379,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                   setActiveStationPickerId(null);
                 }}
                 aria-label={`Unassign ${station.worker.speciesName} from ${station.name}`}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#EFE7D6] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+                className="min-h-[44px] px-3 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#EFE7D6] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
               >
                 Unassign
               </button>
@@ -440,11 +410,13 @@ export const StableModal: React.FC<StableModalProps> = ({
             ) : (
               <div className="flex flex-col gap-1.5">
                 {eligibleWorkers.map((candidate) => {
-                  const candidateMatchesStation =
-                    candidate.nativeAffinity === station.nativeAffinity;
+                  const preview = getCreatureStationYieldPreview(
+                    candidate,
+                    station.stationId
+                  );
                   const fromLabel =
                     candidate.assignedStationId !== null
-                      ? `Currently at ${formatWorkStationDisplayName(candidate.assignedStationId)}`
+                      ? `At ${formatWorkStationDisplayName(candidate.assignedStationId)}`
                       : 'Unassigned';
 
                   return (
@@ -465,13 +437,12 @@ export const StableModal: React.FC<StableModalProps> = ({
                         <p className="text-[11px] font-medium text-[#5D4C42] truncate tabular-nums">
                           <span>Bond Lv{candidate.bondLevel}</span>
                           <span aria-hidden="true"> · </span>
-                          <span>{fromLabel}</span>
-                          <span aria-hidden="true"> · </span>
                           <span>
-                            {candidateMatchesStation
-                              ? 'Matches affinity'
-                              : `Native: ${candidate.nativeAffinityName}`}
+                            +{preview.nextYieldQuantity} {preview.materialName}/harvest (
+                            {preview.isNativeAffinity ? 'Native' : 'Off-affinity'})
                           </span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{fromLabel}</span>
                         </p>
                       </div>
 
@@ -509,6 +480,10 @@ export const StableModal: React.FC<StableModalProps> = ({
     const targetStations = snapshot.stations.filter(
       (station) => station.stationId !== creature.assignedStationId
     );
+    const assignedPreview =
+      isAssigned && creature.assignedStationId
+        ? getCreatureStationYieldPreview(creature, creature.assignedStationId)
+        : null;
 
     return (
       <div
@@ -522,9 +497,9 @@ export const StableModal: React.FC<StableModalProps> = ({
             : 'bg-[#EFE7D6]/75 border-[#271D19]/20'
         }`}
       >
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-2.5 sm:gap-3">
           {/* Portrait */}
-          <div className="h-16 w-16 shrink-0 rounded-2xl border-2 border-[#271D19] bg-[#FAF6EE] overflow-hidden flex items-center justify-center">
+          <div className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 rounded-2xl border-2 border-[#271D19] bg-[#FAF6EE] overflow-hidden flex items-center justify-center">
             <svg viewBox="0 0 110 92" className="w-full h-full" aria-hidden="true">
               <ellipse cx="55" cy="77" rx="36" ry="10" fill="#7BB661" />
               <CreatureVisual creatureId={creature.speciesId} cx={55} cy={75} />
@@ -536,14 +511,14 @@ export const StableModal: React.FC<StableModalProps> = ({
             <p className="text-sm font-extrabold text-[#271D19] truncate">
               {creature.name}
             </p>
-            <p className="text-xs font-bold text-[#5D4C42] truncate">
+            <p className="text-xs font-bold text-[#5D4C42] leading-snug">
               <span>Species: {creature.speciesName}</span>
               <span aria-hidden="true"> · </span>
-              <span>Affinity: {creature.nativeAffinityName}</span>
+              <span>Native: {creature.nativeAffinityName}</span>
             </p>
             <p
               data-creature-care-status={creature.instanceId}
-              className="text-xs font-bold text-[#2F6A62] truncate tabular-nums"
+              className="text-xs font-bold text-[#2F6A62] tabular-nums leading-snug"
             >
               <span>Bond Lv{creature.bondLevel}</span>
               <span aria-hidden="true"> · </span>
@@ -556,16 +531,22 @@ export const StableModal: React.FC<StableModalProps> = ({
               </span>
             </p>
             <p
-              className={`text-xs font-bold truncate tabular-nums ${
+              className={`text-xs font-bold tabular-nums leading-snug ${
                 isAssigned ? 'text-[#3B732B]' : 'text-[#5D4C42]'
               }`}
             >
-              {isAssigned
-                ? `Working · ${stationLabel} · ${
-                    creature.isAffinityMatch ? 'Matches affinity' : 'Off-affinity'
-                  }`
-                : `Unassigned · From ${creature.sourcePlotLabel}`}
+              {isAssigned && assignedPreview
+                ? `${stationLabel} · +${assignedPreview.nextYieldQuantity} ${assignedPreview.materialName}/harvest`
+                : `Unassigned · ${creature.sourcePlotLabel}`}
             </p>
+            {isAssigned && assignedPreview && (
+              <p
+                data-creature-production-summary={creature.instanceId}
+                className="text-[11px] font-semibold text-[#43362F] tabular-nums leading-snug"
+              >
+                {assignedPreview.yieldRuleLabel} · {creature.workCycleCounter} completed
+              </p>
+            )}
           </div>
         </div>
 
@@ -578,7 +559,7 @@ export const StableModal: React.FC<StableModalProps> = ({
             className="rounded-xl bg-[#D7EFE1] border-2 border-[#271D19]/35 px-3 py-2 flex items-center gap-2 text-xs font-extrabold text-[#271D19] tabular-nums"
           >
             <CheckCircle2 className="h-4 w-4 shrink-0 text-[#3B732B]" />
-            <span className="min-w-0 truncate">
+            <span className="min-w-0 leading-snug">
               Tended {tendFeedback.creatureName} · Care {tendFeedback.careCount} · Bond Lv
               {tendFeedback.bondLevel}
               {tendFeedback.leveledUp ? ' · Bond Level Up!' : ''}
@@ -587,7 +568,7 @@ export const StableModal: React.FC<StableModalProps> = ({
         )}
 
         {/* Action Row: Care, Rename, Station Assignment */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             disabled={!creature.careReady}
@@ -598,14 +579,14 @@ export const StableModal: React.FC<StableModalProps> = ({
                 ? `Tend ${creature.name} (${creature.speciesName})`
                 : `${creature.name} care refreshes after completing the next harvest batch`
             }
-            className={`min-h-[44px] px-3.5 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
+            className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
               creature.careReady
                 ? 'bg-[#7CECD2] border-[#271D19] shadow-[0_2px_0_#271D19] text-[#271D19] hover:bg-[#69DFC4] active:translate-y-[1px] active:shadow-none'
                 : 'bg-[#E8DFCE] border-[#271D19]/25 text-[#5D4C42] opacity-85 cursor-not-allowed'
             }`}
           >
             <Heart className="h-4 w-4 shrink-0" />
-            <span>{creature.careReady ? 'Tend' : 'Tended · Next Batch'}</span>
+            <span>{creature.careReady ? 'Tend' : 'Tended'}</span>
           </button>
 
           <button
@@ -617,7 +598,7 @@ export const StableModal: React.FC<StableModalProps> = ({
             className="min-h-[44px] px-3 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#EFE7D6] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
           >
             <Pencil className="h-3.5 w-3.5 shrink-0" />
-            <span>{isEditingNickname ? 'Close Rename' : 'Rename'}</span>
+            <span>{isEditingNickname ? 'Close' : 'Rename'}</span>
           </button>
 
           <button
@@ -629,7 +610,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                 ? `Switch station for ${creature.name} (${creature.instanceId})`
                 : `Assign ${creature.name} (${creature.instanceId}) to a Work Station`
             }
-            className={`flex-1 min-w-[140px] min-h-[44px] px-3.5 rounded-xl border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:translate-y-[1px] active:shadow-none transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
+            className={`flex-1 min-w-[116px] min-h-[44px] px-3 rounded-xl border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:translate-y-[1px] active:shadow-none transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
               isAssigned
                 ? 'bg-[#FAF6EE] text-[#271D19] hover:bg-[#EFE7D6]'
                 : 'bg-[#FFD15C] text-[#271D19] hover:bg-[#F7C548]'
@@ -638,12 +619,12 @@ export const StableModal: React.FC<StableModalProps> = ({
             {isAssigned ? (
               <>
                 <ArrowRightLeft className="h-4 w-4 shrink-0" />
-                <span>{isPickerOpen ? 'Close Stations' : 'Switch Station'}</span>
+                <span>{isPickerOpen ? 'Close' : 'Switch'}</span>
               </>
             ) : (
               <>
                 <Check className="h-4 w-4 shrink-0" />
-                <span>{isPickerOpen ? 'Close Stations' : 'Assign to Station'}</span>
+                <span>{isPickerOpen ? 'Close' : 'Assign'}</span>
               </>
             )}
           </button>
@@ -656,7 +637,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                 setActiveCreaturePickerId(null);
               }}
               aria-label={`Unassign ${creature.name} (${creature.instanceId})`}
-              className="min-h-[44px] px-3.5 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#EFE7D6] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+              className="min-h-[44px] px-3 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#EFE7D6] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
             >
               Unassign
             </button>
@@ -673,7 +654,7 @@ export const StableModal: React.FC<StableModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor={`nickname-input-${creature.instanceId}`}
-                className="text-[11px] font-extrabold uppercase tracking-wide text-[#5D4C42]"
+                className="text-xs font-extrabold text-[#5D4C42]"
               >
                 Creature Nickname
               </label>
@@ -694,7 +675,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                 }
               }}
               placeholder={creature.speciesName}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-white border-2 border-[#271D19]/35 text-sm font-bold text-[#271D19] placeholder:text-[#7A6356] focus:border-[#271D19] focus:outline-none"
+              className="w-full min-h-[44px] px-3 rounded-xl bg-white border-2 border-[#271D19]/35 text-base sm:text-sm font-bold text-[#271D19] placeholder:text-[#7A6356] focus:border-[#271D19] focus:outline-none"
             />
 
             {nicknameError && (
@@ -748,8 +729,10 @@ export const StableModal: React.FC<StableModalProps> = ({
               Select Work Station
             </p>
             {targetStations.map((station) => {
-              const matchesAffinity =
-                creature.nativeAffinity === station.nativeAffinity;
+              const preview = getCreatureStationYieldPreview(
+                creature,
+                station.stationId
+              );
               return (
                 <div
                   key={station.stationId}
@@ -767,17 +750,19 @@ export const StableModal: React.FC<StableModalProps> = ({
                       {!station.unlocked ? (
                         <span>
                           Locked · {station.currentCollections}/
-                          {station.unlockRequirementCollections} collected
+                          {station.unlockRequirementCollections} collected ·{' '}
+                          {station.materialName}
                         </span>
                       ) : station.occupied && station.worker ? (
                         <span>
-                          Occupied by {station.worker.name} ·{' '}
-                          {matchesAffinity ? 'Matches affinity' : 'Off-affinity'}
+                          Occupied ({station.worker.name}) · +
+                          {preview.nextYieldQuantity} {preview.materialName}/harvest (
+                          {preview.isNativeAffinity ? 'Native' : 'Off-affinity'})
                         </span>
                       ) : (
                         <span>
-                          Empty ·{' '}
-                          {matchesAffinity ? 'Matches affinity' : 'Off-affinity'}
+                          Empty · +{preview.nextYieldQuantity} {preview.materialName}
+                          /harvest ({preview.isNativeAffinity ? 'Native' : 'Off-affinity'})
                         </span>
                       )}
                     </p>
@@ -816,26 +801,24 @@ export const StableModal: React.FC<StableModalProps> = ({
       className="w-full max-w-2xl h-full flex flex-col rounded-3xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_4px_0_#271D19] overflow-hidden"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#271D19]/15 bg-[#EFE7D6] shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFD15C] border-2 border-[#271D19] text-[#271D19]">
             <Home className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <h2
               id="stable-title"
-              className="text-base font-extrabold text-[#271D19] truncate"
+              className="text-sm sm:text-base font-extrabold text-[#271D19] truncate"
             >
-              {subView === 'collection' ? 'Creature Collection' : 'Ranch Stable'}
+              {subView === 'collection' ? 'Collection' : 'Ranch Stable'}
             </h2>
-            <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
+            <p className="text-[11px] sm:text-xs font-medium text-[#5D4C42] truncate tabular-nums">
               <span>
                 {snapshot.unlockedStationCount}/{snapshot.totalStationCount} Stations
               </span>
               <span aria-hidden="true"> · </span>
               <span>{snapshot.assignedCount} Working</span>
-              <span aria-hidden="true"> · </span>
-              <span>{snapshot.unassignedCount} Resting</span>
             </p>
           </div>
         </div>
@@ -895,7 +878,7 @@ export const StableModal: React.FC<StableModalProps> = ({
           <div
             role="tablist"
             aria-label="Filter stable creatures"
-            className="px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
+            className="px-3 sm:px-4 py-2 border-b border-[#271D19]/12 bg-[#F5EFE2] flex items-center gap-1.5 overflow-x-auto shrink-0"
           >
             {(
               [
@@ -925,11 +908,11 @@ export const StableModal: React.FC<StableModalProps> = ({
           </div>
 
           {/* Scrollable Work Stations + Stable Roster */}
-          <div className="p-4 flex-1 min-h-0 flex flex-col gap-5 overflow-y-auto">
+          <div className="p-3 sm:p-4 flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto">
             {/* Work Stations Section */}
             <section
               aria-labelledby="stable-section-work-stations"
-              className="flex flex-col gap-2.5"
+              className="flex flex-col gap-2"
             >
               <div className="flex items-baseline justify-between gap-2">
                 <h3
@@ -943,11 +926,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                 </span>
               </div>
 
-              <p className="text-xs font-medium text-[#5D4C42] leading-snug">
-                Assign one creature per unlocked station. Any species may work at any unlocked station, and total Stable capacity remains unlimited.
-              </p>
-
-              <div className="flex flex-col gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {snapshot.stations.map(renderWorkStationCard)}
               </div>
             </section>

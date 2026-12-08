@@ -11,8 +11,10 @@ import {
   isCropId,
 } from '../data/crops';
 import {
+  MATERIAL_IDS,
   MATERIAL_REGISTRY,
   formatCanonicalMaterialName,
+  isMaterialId,
 } from '../data/materials';
 import {
   WORK_STATION_IDS,
@@ -37,11 +39,13 @@ import type {
   InventoryMaterialEntry,
   InventorySeedEntry,
   InventorySnapshotV8,
+  MaterialId,
   NarrativeStage,
   NarrativeStatus,
   OwnedCreatureRecordV8,
   PersistSaveResultV8,
   PlotMutationResultV8,
+  ProductionYieldEntry,
   RanchPlot,
   SaveLoadReportV8,
   StableAssignmentRecordV8,
@@ -102,11 +106,21 @@ export const SAVE_DAMAGED_KEY_V8 = 'chimera_ranch_save_damaged_v8';
 export const CREATURE_NICKNAME_MAX_LENGTH = 24;
 
 function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  );
 }
 
 function isPositiveInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    Number.isSafeInteger(value) &&
+    value >= 1
+  );
 }
 
 export function createEmptyCareBatchState(): HarvestCareBatchState {
@@ -306,6 +320,123 @@ export function deriveBondLevelFromCareCount(careCount: number): CreatureBondLev
   if (safeCare >= 5) return 3;
   if (safeCare >= 2) return 2;
   return 1;
+}
+
+export function isNativeWorkStationAffinity(
+  speciesId: CreatureSpeciesId,
+  stationId: WorkStationId
+): boolean {
+  if (!isCreatureSpeciesId(speciesId) || !isWorkStationId(stationId)) {
+    return false;
+  }
+  return CREATURE_SPECIES_REGISTRY[speciesId].stableAffinity === stationId;
+}
+
+export interface CreatureWorkYieldCalculation {
+  stationId: WorkStationId;
+  stationName: string;
+  materialId: MaterialId;
+  materialName: string;
+  quantity: number;
+  isNativeAffinity: boolean;
+  bondLevel: CreatureBondLevel;
+  alternatingBonusAwarded: boolean;
+  nextNativeBonusCycleCounter: number;
+}
+
+export function calculateCreatureWorkYield(params: {
+  speciesId: CreatureSpeciesId;
+  stationId: WorkStationId;
+  careCount: number;
+  currentNativeBonusCycleCounter?: number;
+}): CreatureWorkYieldCalculation {
+  const station = WORK_STATION_REGISTRY[params.stationId];
+  const material = MATERIAL_REGISTRY[station.materialId];
+  const safeCareCount = toSafeNonNegativeIntV8(params.careCount);
+  const bondLevel = deriveBondLevelFromCareCount(safeCareCount);
+  const isNativeAffinity = isNativeWorkStationAffinity(params.speciesId, params.stationId);
+  const safeNativeBonusCounter = toSafeNonNegativeIntV8(
+    params.currentNativeBonusCycleCounter
+  );
+
+  let quantity = 1;
+  let alternatingBonusAwarded = false;
+  let nextNativeBonusCycleCounter = safeNativeBonusCounter;
+
+  if (!isNativeAffinity) {
+    quantity = 1;
+  } else if (bondLevel === 1 || bondLevel === 2) {
+    quantity = 2;
+  } else if (bondLevel === 3 || bondLevel === 4) {
+    nextNativeBonusCycleCounter = safeNativeBonusCounter + 1;
+    alternatingBonusAwarded = nextNativeBonusCycleCounter % 2 === 0;
+    quantity = alternatingBonusAwarded ? 3 : 2;
+  } else {
+    quantity = 3;
+  }
+
+  return {
+    stationId: params.stationId,
+    stationName: station.name,
+    materialId: station.materialId,
+    materialName: material.name,
+    quantity,
+    isNativeAffinity,
+    bondLevel,
+    alternatingBonusAwarded,
+    nextNativeBonusCycleCounter,
+  };
+}
+
+export interface CreatureStationYieldPreview {
+  stationId: WorkStationId;
+  stationName: string;
+  materialId: MaterialId;
+  materialName: string;
+  isNativeAffinity: boolean;
+  bondLevel: CreatureBondLevel;
+  nextYieldQuantity: number;
+  alternatingBonusNext: boolean;
+  yieldRuleLabel: string;
+}
+
+export function getCreatureStationYieldPreview(
+  creature: {
+    speciesId: CreatureSpeciesId;
+    careCount: number;
+    nativeBonusCycleCounter?: number;
+  },
+  stationId: WorkStationId
+): CreatureStationYieldPreview {
+  const calc = calculateCreatureWorkYield({
+    speciesId: creature.speciesId,
+    stationId,
+    careCount: creature.careCount,
+    currentNativeBonusCycleCounter: creature.nativeBonusCycleCounter,
+  });
+
+  let yieldRuleLabel = '+1 / harvest (Off-affinity)';
+  if (calc.isNativeAffinity) {
+    if (calc.bondLevel <= 2) {
+      yieldRuleLabel = '+2 / harvest (Native affinity)';
+    } else if (calc.bondLevel <= 4) {
+      yieldRuleLabel = `+2–3 / harvest (Next: +${calc.quantity})`;
+    } else {
+      yieldRuleLabel = '+3 / harvest (Native Lv5)';
+    }
+  }
+
+  return {
+    stationId: calc.stationId,
+    stationName: calc.stationName,
+    materialId: calc.materialId,
+    materialName: calc.materialName,
+    isNativeAffinity: calc.isNativeAffinity,
+    bondLevel: calc.bondLevel,
+    nextYieldQuantity: calc.quantity,
+    alternatingBonusNext: calc.alternatingBonusAwarded,
+    yieldRuleLabel,
+  };
 }
 
 export function formatWorkStationDisplayName(stationId: string | null): string {
@@ -536,7 +667,10 @@ export function validateV8SaveCandidate(
       !owned.collectedAt.trim() ||
       !isNonNegativeInteger(owned.careCount) ||
       typeof owned.careReady !== 'boolean' ||
-      !isNonNegativeInteger(owned.workCycleCounter)
+      !isNonNegativeInteger(owned.workCycleCounter) ||
+      (owned.nativeBonusCycleCounter !== undefined &&
+        (!isNonNegativeInteger(owned.nativeBonusCycleCounter) ||
+          owned.nativeBonusCycleCounter > owned.workCycleCounter))
     ) {
       return false;
     }
@@ -790,6 +924,7 @@ export function migrateV7ToV8(v7Save: ChimeraRanchSaveV7): ChimeraRanchSaveV8 | 
         careCount: 0,
         careReady: true,
         workCycleCounter: 0,
+        nativeBonusCycleCounter: 0,
       };
     }
   );
@@ -1658,9 +1793,10 @@ function generateUniqueCreatureInstanceIdV8(
 }
 
 /**
- * Atomic v8 harvest & creature collection transaction.
+ * Atomic v8 harvest, creature collection, care-batch refresh, and station production transaction.
  * Creates an OwnedCreatureRecordV8 initialized with careCount=0, careReady=true, workCycleCounter=0,
- * assignedStationId=null. In M2, harvesting does NOT trigger M3/M4 care or work-cycle side effects.
+ * nativeBonusCycleCounter=0, assignedStationId=null, and executes one deterministic production work cycle
+ * for each currently assigned worker at an unlocked Work Station in the exact same atomic transaction.
  */
 export function executeAtomicHarvestTransactionV8(
   save: ChimeraRanchSaveV8,
@@ -1682,6 +1818,8 @@ export function executeAtomicHarvestTransactionV8(
     rewardAmount: 0,
     careBatchRefreshed: false,
     refreshedCreatureCount: 0,
+    productionOutputs: [],
+    totalMaterialsProduced: 0,
     persisted: false,
     warning,
     errorReason,
@@ -1743,6 +1881,7 @@ export function executeAtomicHarvestTransactionV8(
     careCount: 0,
     careReady: true,
     workCycleCounter: 0,
+    nativeBonusCycleCounter: 0,
   };
 
   const legacyRecord: CollectedCreatureRecord = {
@@ -1908,11 +2047,85 @@ export function executeAtomicHarvestTransactionV8(
     };
   }
 
-  const nextExistingCreatures: OwnedCreatureRecordV8[] = careBatchRefreshed
-    ? save.ownedCreatures.map((creature) =>
-        creature.careReady ? creature : { ...creature, careReady: true }
-      )
-    : save.ownedCreatures;
+  // Resolve deterministic station production work cycles + M3 care refresh together
+  const nextMaterials: Record<string, number> = {
+    ...save.inventory.materials,
+  };
+  const productionOutputs: ProductionYieldEntry[] = [];
+  const nextExistingCreatures: OwnedCreatureRecordV8[] = [];
+
+  for (const creature of save.ownedCreatures) {
+    const nextCareReady =
+      careBatchRefreshed && !creature.careReady ? true : creature.careReady;
+
+    if (
+      creature.assignedStationId !== null &&
+      isWorkStationId(creature.assignedStationId) &&
+      isWorkStationUnlockedInSave(save, creature.assignedStationId)
+    ) {
+      const calc = calculateCreatureWorkYield({
+        speciesId: creature.speciesId,
+        stationId: creature.assignedStationId,
+        careCount: toSafeNonNegativeIntV8(creature.careCount),
+        currentNativeBonusCycleCounter: toSafeNonNegativeIntV8(
+          creature.nativeBonusCycleCounter
+        ),
+      });
+
+      const nextWorkCycleCounter =
+        toSafeNonNegativeIntV8(creature.workCycleCounter) + 1;
+      const prevMaterialQty = toSafeNonNegativeIntV8(
+        nextMaterials[calc.materialId]
+      );
+      const nextMaterialQty = prevMaterialQty + calc.quantity;
+
+      if (
+        !Number.isSafeInteger(nextWorkCycleCounter) ||
+        !Number.isSafeInteger(calc.nextNativeBonusCycleCounter) ||
+        !Number.isSafeInteger(nextMaterialQty)
+      ) {
+        return fail(
+          'persistence_failed',
+          'Production inventory counter overflow prevented.'
+        );
+      }
+
+      nextMaterials[calc.materialId] = nextMaterialQty;
+      productionOutputs.push({
+        creatureInstanceId: creature.instanceId,
+        creatureName: creature.name,
+        speciesId: creature.speciesId,
+        stationId: calc.stationId,
+        stationName: calc.stationName,
+        materialId: calc.materialId,
+        materialName: calc.materialName,
+        quantity: calc.quantity,
+        isNativeAffinity: calc.isNativeAffinity,
+        bondLevel: calc.bondLevel,
+        alternatingBonusAwarded: calc.alternatingBonusAwarded,
+        workCycleNumber: nextWorkCycleCounter,
+      });
+
+      nextExistingCreatures.push({
+        ...creature,
+        careReady: nextCareReady,
+        workCycleCounter: nextWorkCycleCounter,
+        nativeBonusCycleCounter: calc.nextNativeBonusCycleCounter,
+      });
+    } else if (nextCareReady !== creature.careReady) {
+      nextExistingCreatures.push({
+        ...creature,
+        careReady: nextCareReady,
+      });
+    } else {
+      nextExistingCreatures.push(creature);
+    }
+  }
+
+  const totalMaterialsProduced = productionOutputs.reduce(
+    (sum, entry) => sum + entry.quantity,
+    0
+  );
 
   const candidate: ChimeraRanchSaveV8 = {
     ...save,
@@ -1920,6 +2133,7 @@ export function executeAtomicHarvestTransactionV8(
     inventory: {
       ...save.inventory,
       seeds: nextSeeds,
+      materials: nextMaterials,
       ranchResource: nextBalance,
     },
     collectedCreatures: [...save.collectedCreatures, legacyRecord],
@@ -1969,6 +2183,8 @@ export function executeAtomicHarvestTransactionV8(
     rewardAmount: COLLECTION_REWARD_AMOUNT,
     careBatchRefreshed,
     refreshedCreatureCount,
+    productionOutputs,
+    totalMaterialsProduced,
     persisted: persistResult.ok,
     warning: persistResult.warning,
   };
@@ -1983,6 +2199,8 @@ export interface CollectCreatureResultV8 {
   grantedStarterSeedCropIds: CropId[];
   careBatchRefreshed: boolean;
   refreshedCreatureCount: number;
+  productionOutputs: ProductionYieldEntry[];
+  totalMaterialsProduced: number;
   persisted: boolean;
   warning: string | null;
 }
@@ -2007,6 +2225,8 @@ export function collectCreatureFromV8Save(
     grantedStarterSeedCropIds: result.grantedStarterSeedCropIds,
     careBatchRefreshed: result.careBatchRefreshed,
     refreshedCreatureCount: result.refreshedCreatureCount,
+    productionOutputs: result.productionOutputs,
+    totalMaterialsProduced: result.totalMaterialsProduced,
     persisted: result.persisted,
     warning: result.warning,
   };
@@ -2475,14 +2695,40 @@ export function getInventorySnapshotV8(save: ChimeraRanchSaveV8): InventorySnaps
 
   const totalSeedCount = seeds.reduce((sum, entry) => sum + entry.quantity, 0);
 
-  const materials: InventoryMaterialEntry[] = Object.entries(save.inventory?.materials ?? {})
+  const rawMaterials = save.inventory?.materials ?? {};
+  const registeredMaterials: InventoryMaterialEntry[] = MATERIAL_IDS.map((materialId) => {
+    const def = MATERIAL_REGISTRY[materialId];
+    return {
+      materialId,
+      name: def.name,
+      quantity: toSafeNonNegativeIntV8(rawMaterials[materialId]),
+      iconKey: def.presentation.iconKey,
+      palettePrimary: def.presentation.palettePrimary,
+      paletteAccent: def.presentation.paletteAccent,
+      sourceStationName: WORK_STATION_REGISTRY[def.sourceStationId].name,
+      isRegisteredMaterial: true,
+    };
+  });
+
+  const customMaterials: InventoryMaterialEntry[] = Object.entries(rawMaterials)
     .map(([materialId, rawQuantity]) => ({
       materialId: materialId.trim(),
       name: formatMaterialDisplayNameV8(materialId),
       quantity: toSafeNonNegativeIntV8(rawQuantity),
+      isRegisteredMaterial: false,
     }))
-    .filter((entry) => entry.materialId.length > 0 && entry.quantity > 0)
+    .filter(
+      (entry) =>
+        entry.materialId.length > 0 &&
+        !isMaterialId(entry.materialId) &&
+        entry.quantity > 0
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
+
+  const materials: InventoryMaterialEntry[] = [
+    ...registeredMaterials,
+    ...customMaterials,
+  ];
 
   const totalMaterialCount = materials.reduce((sum, entry) => sum + entry.quantity, 0);
 
@@ -2528,6 +2774,7 @@ export function getInventorySnapshotV8(save: ChimeraRanchSaveV8): InventorySnaps
       careReady: typeof owned.careReady === 'boolean' ? owned.careReady : true,
       bondLevel: deriveBondLevelFromCareCount(toSafeNonNegativeIntV8(owned.careCount)),
       workCycleCounter: toSafeNonNegativeIntV8(owned.workCycleCounter),
+      nativeBonusCycleCounter: toSafeNonNegativeIntV8(owned.nativeBonusCycleCounter),
     });
   }
 
