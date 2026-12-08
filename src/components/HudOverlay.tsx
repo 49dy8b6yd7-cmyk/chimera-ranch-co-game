@@ -35,6 +35,8 @@ export interface CollectionNotice {
   rewardAmount: number;
   returnedSeedCropName?: string;
   newlyUnlockedCropNames?: string[];
+  careRefreshed?: boolean;
+  refreshedCreatureCount?: number;
 }
 
 interface TopHudBarProps {
@@ -411,6 +413,18 @@ export const RanchPlotDock: React.FC<RanchPlotDockProps> = ({
                     Unlocked {collectionNotice.newlyUnlockedCropNames.join(', ')} (+1 Starter Seed)!
                   </p>
                 )}
+              {collectionNotice.careRefreshed && (
+                <p
+                  data-testid="ranch-care-refresh-notice"
+                  className="text-[11px] font-bold text-[#2F6A62] truncate"
+                >
+                  Harvest batch complete · Creature care refreshed in Stable
+                  {typeof collectionNotice.refreshedCreatureCount === 'number' &&
+                  collectionNotice.refreshedCreatureCount > 0
+                    ? ` (${collectionNotice.refreshedCreatureCount})`
+                    : ''}
+                </p>
+              )}
             </div>
           </div>
           <button

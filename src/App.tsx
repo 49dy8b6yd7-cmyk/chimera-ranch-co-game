@@ -27,12 +27,15 @@ import {
   persistV8SaveSafe,
   plantCropInV8Save,
   preparePlotInV8Save,
+  resetCreatureNicknameInV8Save,
   resetV8GameSaveSafe,
   restoreV8BackupSave,
   startNewV8GameAfterDamage,
   switchCreatureWorkStation,
+  tendCreatureInV8Save,
   triggerPlotEmergenceInV8Save,
   unassignCreatureFromWorkStation,
+  updateCreatureNicknameInV8Save,
 } from './state/saveV8Store';
 import {
   playAdvanceGrowthSound,
@@ -44,9 +47,12 @@ import {
   playPlotSelectSound,
   playPrepareSoilSound,
   playRheaContactSound,
+  playTendCreatureSound,
 } from './audio/tapFeedback';
 import type {
   ChimeraRanchSaveV8,
+  CreatureNicknameResult,
+  CreatureTendResult,
   CropId,
   NarrativeSpeakerId,
   PersistSaveResultV8,
@@ -341,6 +347,8 @@ export function App() {
       rewardAmount: result.rewardAmount,
       returnedSeedCropName: returnedCropName,
       newlyUnlockedCropNames: unlockedNewNames,
+      careRefreshed: result.careBatchRefreshed && result.refreshedCreatureCount > 0,
+      refreshedCreatureCount: result.refreshedCreatureCount,
     });
 
     if (noticeTimerRef.current !== null) {
@@ -538,6 +546,74 @@ export function App() {
     []
   );
 
+  const handleTendCreature = useCallback(
+    (creatureInstanceId: string): CreatureTendResult => {
+      const current = latestSaveRef.current;
+      const result = tendCreatureInV8Save(current, creatureInstanceId, {
+        allowInMemoryFallback: true,
+      });
+      if (!result.ok) {
+        if (result.warning) {
+          setSaveWarning(result.warning);
+        }
+        return result;
+      }
+      playTendCreatureSound(current.audioEnabled);
+      latestSaveRef.current = result.nextSave;
+      setSaveState(result.nextSave);
+      setSaveWarning(result.warning);
+      return result;
+    },
+    []
+  );
+
+  const handleUpdateCreatureNickname = useCallback(
+    (creatureInstanceId: string, nickname: string): CreatureNicknameResult => {
+      const current = latestSaveRef.current;
+      const result = updateCreatureNicknameInV8Save(
+        current,
+        creatureInstanceId,
+        nickname,
+        {
+          allowInMemoryFallback: true,
+        }
+      );
+      if (!result.ok) {
+        if (result.warning) {
+          setSaveWarning(result.warning);
+        }
+        return result;
+      }
+      playPlotSelectSound(current.audioEnabled);
+      latestSaveRef.current = result.nextSave;
+      setSaveState(result.nextSave);
+      setSaveWarning(result.warning);
+      return result;
+    },
+    []
+  );
+
+  const handleResetCreatureNickname = useCallback(
+    (creatureInstanceId: string): CreatureNicknameResult => {
+      const current = latestSaveRef.current;
+      const result = resetCreatureNicknameInV8Save(current, creatureInstanceId, {
+        allowInMemoryFallback: true,
+      });
+      if (!result.ok) {
+        if (result.warning) {
+          setSaveWarning(result.warning);
+        }
+        return result;
+      }
+      playPlotDeselectSound(current.audioEnabled);
+      latestSaveRef.current = result.nextSave;
+      setSaveState(result.nextSave);
+      setSaveWarning(result.warning);
+      return result;
+    },
+    []
+  );
+
   const handleDismissNotice = useCallback(() => {
     setCollectionNotice(null);
     if (noticeTimerRef.current !== null) {
@@ -629,6 +705,9 @@ export function App() {
               onAssignCreature={handleAssignCreatureToStation}
               onSwitchCreatureStation={handleSwitchCreatureStation}
               onUnassignCreature={handleUnassignCreatureFromStation}
+              onTendCreature={handleTendCreature}
+              onUpdateCreatureNickname={handleUpdateCreatureNickname}
+              onResetCreatureNickname={handleResetCreatureNickname}
             />
           </div>
         )}

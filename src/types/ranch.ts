@@ -228,6 +228,23 @@ export interface ChimeraRanchSaveV7 {
   updatedAt: string;
 }
 
+export interface HarvestCareBatchMember {
+  token: string;
+  plotId: string;
+}
+
+export interface HarvestCareBatchState {
+  batchSequence: number;
+  activeBatchId: string | null;
+  activeBatchMembers: HarvestCareBatchMember[];
+  collectedTokens: string[];
+  refreshed: boolean;
+  nextBatchMembers: HarvestCareBatchMember[];
+  nextBatchCollectedTokens: string[];
+  plotActiveTokens: Record<string, string>;
+  nextPlantSeq: number;
+}
+
 export interface ChimeraRanchSaveV8 {
   schemaVersion: 8;
   saveSequence: number;
@@ -242,6 +259,7 @@ export interface ChimeraRanchSaveV8 {
   codex: Record<CreatureSpeciesId, CodexCreatureEntry>;
   progression: ProgressionState;
   narrative: NarrativeProgress;
+  careBatch?: HarvestCareBatchState;
   audioEnabled: boolean;
   updatedAt: string;
 }
@@ -346,6 +364,8 @@ export interface AtomicHarvestResultV8 {
   newlyUnlockedSpecies: boolean;
   newlyUnlockedCropIds: CropId[];
   rewardAmount: number;
+  careBatchRefreshed: boolean;
+  refreshedCreatureCount: number;
   persisted: boolean;
   warning: string | null;
   errorReason?:
@@ -400,6 +420,7 @@ export interface InventoryCreatureEntryV8 {
   isAffinityMatch: boolean;
   careCount: number;
   careReady: boolean;
+  bondLevel: CreatureBondLevel;
   workCycleCounter: number;
 }
 
@@ -495,3 +516,40 @@ export interface StationAssignmentResult {
   previousStationId?: WorkStationId | null;
   displacedCreatureInstanceId?: string | null;
 }
+
+export type CreatureCareErrorReason =
+  | 'creature_not_found'
+  | 'care_not_ready'
+  | 'persistence_failed';
+
+export interface CreatureTendResult {
+  ok: boolean;
+  nextSave: ChimeraRanchSaveV8;
+  persisted: boolean;
+  warning: string | null;
+  errorReason?: CreatureCareErrorReason;
+  creatureInstanceId?: string;
+  careCount?: number;
+  careReady?: boolean;
+  previousBondLevel?: CreatureBondLevel;
+  bondLevel?: CreatureBondLevel;
+}
+
+export type CreatureNicknameErrorReason =
+  | 'creature_not_found'
+  | 'empty_nickname'
+  | 'nickname_too_long'
+  | 'invalid_nickname'
+  | 'persistence_failed';
+
+export interface CreatureNicknameResult {
+  ok: boolean;
+  nextSave: ChimeraRanchSaveV8;
+  persisted: boolean;
+  warning: string | null;
+  errorReason?: CreatureNicknameErrorReason;
+  creatureInstanceId?: string;
+  previousName?: string;
+  name?: string;
+}
+

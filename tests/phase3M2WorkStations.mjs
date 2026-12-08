@@ -518,19 +518,12 @@ runTest('Live App and StableModal activate v8 Work Stations cleanly with zero St
   assert.equal(stableSource.includes('onSwitchCreatureStation'), true);
   assert.equal(stableSource.includes('onUnassignCreature'), true);
 
-  // Strict M2 boundary: no M3-M5 UI controls leaked into StableModal
-  for (const forbidden of [
-    'Bond Level',
-    'Care Ready',
-    'Work Cycles',
-    'Rename',
-    'Nickname',
-    'Tend ',
-  ]) {
+  // Strict M4+ boundary: no M4-M5 production controls leaked into StableModal
+  for (const forbidden of ['Work Cycles']) {
     assert.equal(
       stableSource.includes(forbidden),
       false,
-      `StableModal must not implement M3-M5 feature "${forbidden}" in M2`
+      `StableModal must not implement M4-M5 feature "${forbidden}"`
     );
   }
 });

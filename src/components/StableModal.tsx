@@ -1,23 +1,31 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   Check,
+  CheckCircle2,
   Compass,
   Flame,
+  Heart,
   Home,
   Lamp,
   Lock,
+  Pencil,
+  RotateCcw,
   Shovel,
   Users,
   X,
 } from 'lucide-react';
 import type {
   ChimeraRanchSaveV8,
+  CreatureBondLevel,
+  CreatureNicknameResult,
+  CreatureTendResult,
   InventoryCreatureEntryV8,
   WorkStationId,
   WorkStationStatusEntry,
 } from '../types/ranch';
 import {
+  CREATURE_NICKNAME_MAX_LENGTH,
   formatWorkStationDisplayName,
   getStableSnapshotV8,
 } from '../state/saveV8Store';
@@ -26,6 +34,14 @@ import type { StableSubView } from '../state/navigation';
 import { CreatureCollectionModal } from './CreatureCollectionModal';
 
 type StableFilter = 'all' | 'assigned' | 'unassigned';
+
+interface RecentTendFeedback {
+  creatureInstanceId: string;
+  creatureName: string;
+  careCount: number;
+  bondLevel: CreatureBondLevel;
+  leveledUp: boolean;
+}
 
 interface StableModalProps {
   isOpen: boolean;
@@ -39,6 +55,12 @@ interface StableModalProps {
     options?: { allowReplaceOccupied?: boolean }
   ) => void;
   onUnassignCreature: (creatureInstanceId: string) => void;
+  onTendCreature: (creatureInstanceId: string) => CreatureTendResult;
+  onUpdateCreatureNickname: (
+    creatureInstanceId: string,
+    nickname: string
+  ) => CreatureNicknameResult;
+  onResetCreatureNickname: (creatureInstanceId: string) => CreatureNicknameResult;
   onClose?: () => void;
 }
 
@@ -65,6 +87,9 @@ export const StableModal: React.FC<StableModalProps> = ({
   onAssignCreature,
   onSwitchCreatureStation,
   onUnassignCreature,
+  onTendCreature,
+  onUpdateCreatureNickname,
+  onResetCreatureNickname,
   onClose,
 }) => {
   const [filter, setFilter] = useState<StableFilter>('all');
@@ -73,6 +98,19 @@ export const StableModal: React.FC<StableModalProps> = ({
   const [activeCreaturePickerId, setActiveCreaturePickerId] = useState<string | null>(
     null
   );
+  const [editingNicknameId, setEditingNicknameId] = useState<string | null>(null);
+  const [nicknameDraft, setNicknameDraft] = useState('');
+  const [nicknameError, setNicknameError] = useState<string | null>(null);
+  const [recentTend, setRecentTend] = useState<RecentTendFeedback | null>(null);
+  const tendTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tendTimerRef.current !== null) {
+        window.clearTimeout(tendTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !onClose) return;
@@ -99,14 +137,95 @@ export const StableModal: React.FC<StableModalProps> = ({
 
   const handleToggleStationPicker = (stationId: WorkStationId) => {
     setActiveCreaturePickerId(null);
+    setEditingNicknameId(null);
+    setNicknameError(null);
     setActiveStationPickerId((prev) => (prev === stationId ? null : stationId));
   };
 
   const handleToggleCreaturePicker = (creatureInstanceId: string) => {
     setActiveStationPickerId(null);
+    setEditingNicknameId(null);
+    setNicknameError(null);
     setActiveCreaturePickerId((prev) =>
       prev === creatureInstanceId ? null : creatureInstanceId
     );
+  };
+
+  const handleToggleNicknameEditor = (creature: InventoryCreatureEntryV8) => {
+    setActiveStationPickerId(null);
+    setActiveCreaturePickerId(null);
+    setNicknameError(null);
+    if (editingNicknameId === creature.instanceId) {
+      setEditingNicknameId(null);
+      setNicknameDraft('');
+      return;
+    }
+    setEditingNicknameId(creature.instanceId);
+    setNicknameDraft(creature.name);
+  };
+
+  const handleTend = (creature: InventoryCreatureEntryV8) => {
+    if (!creature.careReady) {
+      return;
+    }
+    const result = onTendCreature(creature.instanceId);
+    if (!result.ok || result.bondLevel === undefined || result.careCount === undefined) {
+      return;
+    }
+    const leveledUp =
+      result.previousBondLevel !== undefined &&
+      result.bondLevel > result.previousBondLevel;
+
+    setRecentTend({
+      creatureInstanceId: creature.instanceId,
+      creatureName: creature.name,
+      careCount: result.careCount,
+      bondLevel: result.bondLevel,
+      leveledUp,
+    });
+
+    if (tendTimerRef.current !== null) {
+      window.clearTimeout(tendTimerRef.current);
+    }
+    tendTimerRef.current = window.setTimeout(() => {
+      setRecentTend(null);
+    }, 3500);
+  };
+
+  const handleSubmitNickname = (
+    event: React.FormEvent,
+    creature: InventoryCreatureEntryV8
+  ) => {
+    event.preventDefault();
+    const result = onUpdateCreatureNickname(creature.instanceId, nicknameDraft);
+    if (!result.ok) {
+      if (result.errorReason === 'empty_nickname') {
+        setNicknameError('Enter at least 1 character.');
+      } else if (result.errorReason === 'nickname_too_long') {
+        setNicknameError(
+          `Keep nicknames within ${CREATURE_NICKNAME_MAX_LENGTH} characters.`
+        );
+      } else if (result.errorReason === 'invalid_nickname') {
+        setNicknameError('Remove unsupported control characters.');
+      } else {
+        setNicknameError(result.warning ?? 'Could not save nickname.');
+      }
+      return;
+    }
+    setNicknameError(null);
+    setEditingNicknameId(null);
+    setNicknameDraft('');
+  };
+
+  const handleResetNickname = (creature: InventoryCreatureEntryV8) => {
+    const result = onResetCreatureNickname(creature.instanceId);
+    if (!result.ok) {
+      setNicknameError(result.warning ?? 'Could not reset nickname.');
+      return;
+    }
+    setNicknameError(null);
+    setEditingNicknameId(null);
+    setNicknameDraft('');
   };
 
   const handleSelectWorkerForStation = (
@@ -206,7 +325,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                 </span>
               ) : station.occupied && station.worker ? (
                 <span>
-                  Active · {station.worker.speciesName} ·{' '}
+                  Active · {station.worker.name} ·{' '}
                   {station.isAffinityMatch ? 'Matches affinity' : 'Off-affinity'}
                 </span>
               ) : (
@@ -230,12 +349,22 @@ export const StableModal: React.FC<StableModalProps> = ({
             </div>
             <div className="min-w-0 flex-1 flex flex-col gap-0.5">
               <p className="text-xs font-extrabold text-[#271D19] truncate">
-                {station.worker.speciesName}
+                {station.worker.name}
+                {station.worker.name !== station.worker.speciesName && (
+                  <span className="font-semibold text-[#5D4C42]">
+                    {' '}
+                    ({station.worker.speciesName})
+                  </span>
+                )}
               </p>
               <p className="text-[11px] font-semibold text-[#5D4C42] truncate tabular-nums">
-                <span>Native: {station.worker.nativeAffinityName}</span>
+                <span>Bond Lv{station.worker.bondLevel}</span>
                 <span aria-hidden="true"> · </span>
-                <span>ID: {station.worker.instanceId}</span>
+                <span>
+                  {station.worker.careReady ? 'Care Ready' : 'Refreshes Next Batch'}
+                </span>
+                <span aria-hidden="true"> · </span>
+                <span>Native: {station.worker.nativeAffinityName}</span>
               </p>
             </div>
           </div>
@@ -296,7 +425,7 @@ export const StableModal: React.FC<StableModalProps> = ({
           >
             <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#5D4C42]">
               {station.occupied && station.worker
-                ? `Select replacement for ${station.worker.speciesName}`
+                ? `Select replacement for ${station.worker.name}`
                 : `Choose a creature for ${station.name}`}
             </p>
 
@@ -325,9 +454,17 @@ export const StableModal: React.FC<StableModalProps> = ({
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-extrabold text-[#271D19] truncate">
-                          {candidate.speciesName}
+                          {candidate.name}
+                          {candidate.name !== candidate.speciesName && (
+                            <span className="font-semibold text-[#5D4C42]">
+                              {' '}
+                              ({candidate.speciesName})
+                            </span>
+                          )}
                         </p>
                         <p className="text-[11px] font-medium text-[#5D4C42] truncate tabular-nums">
+                          <span>Bond Lv{candidate.bondLevel}</span>
+                          <span aria-hidden="true"> · </span>
                           <span>{fromLabel}</span>
                           <span aria-hidden="true"> · </span>
                           <span>
@@ -364,6 +501,10 @@ export const StableModal: React.FC<StableModalProps> = ({
     const isAssigned = creature.assignedStationId !== null;
     const stationLabel = formatWorkStationDisplayName(creature.assignedStationId);
     const isPickerOpen = activeCreaturePickerId === creature.instanceId;
+    const isEditingNickname = editingNicknameId === creature.instanceId;
+    const hasCustomNickname = creature.name !== creature.speciesName;
+    const tendFeedback =
+      recentTend?.creatureInstanceId === creature.instanceId ? recentTend : null;
 
     const targetStations = snapshot.stations.filter(
       (station) => station.stationId !== creature.assignedStationId
@@ -374,13 +515,14 @@ export const StableModal: React.FC<StableModalProps> = ({
         key={creature.instanceId}
         data-stable-creature-id={creature.instanceId}
         data-assignment-status={isAssigned ? 'assigned' : 'unassigned'}
+        data-care-ready={creature.careReady ? 'true' : 'false'}
         className={`rounded-2xl border-2 p-3 flex flex-col gap-2.5 ${
           isAssigned
             ? 'bg-[#D7EFE1]/65 border-[#271D19]/30'
             : 'bg-[#EFE7D6]/75 border-[#271D19]/20'
         }`}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex items-start gap-3">
           {/* Portrait */}
           <div className="h-16 w-16 shrink-0 rounded-2xl border-2 border-[#271D19] bg-[#FAF6EE] overflow-hidden flex items-center justify-center">
             <svg viewBox="0 0 110 92" className="w-full h-full" aria-hidden="true">
@@ -392,7 +534,26 @@ export const StableModal: React.FC<StableModalProps> = ({
           {/* Info */}
           <div className="min-w-0 flex-1 flex flex-col gap-0.5">
             <p className="text-sm font-extrabold text-[#271D19] truncate">
-              {creature.speciesName}
+              {creature.name}
+            </p>
+            <p className="text-xs font-bold text-[#5D4C42] truncate">
+              <span>Species: {creature.speciesName}</span>
+              <span aria-hidden="true"> · </span>
+              <span>Affinity: {creature.nativeAffinityName}</span>
+            </p>
+            <p
+              data-creature-care-status={creature.instanceId}
+              className="text-xs font-bold text-[#2F6A62] truncate tabular-nums"
+            >
+              <span>Bond Lv{creature.bondLevel}</span>
+              <span aria-hidden="true"> · </span>
+              <span>
+                {creature.careCount} {creature.careCount === 1 ? 'Care' : 'Cares'}
+              </span>
+              <span aria-hidden="true"> · </span>
+              <span className={creature.careReady ? 'text-[#2F6A62]' : 'text-[#6A574A]'}>
+                {creature.careReady ? 'Care Ready' : 'Refreshes Next Batch'}
+              </span>
             </p>
             <p
               className={`text-xs font-bold truncate tabular-nums ${
@@ -403,26 +564,70 @@ export const StableModal: React.FC<StableModalProps> = ({
                 ? `Working · ${stationLabel} · ${
                     creature.isAffinityMatch ? 'Matches affinity' : 'Off-affinity'
                   }`
-                : 'Unassigned'}
-            </p>
-            <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
-              <span>Affinity: {creature.nativeAffinityName}</span>
-              <span aria-hidden="true"> · </span>
-              <span>From {creature.sourcePlotLabel}</span>
+                : `Unassigned · From ${creature.sourcePlotLabel}`}
             </p>
           </div>
         </div>
 
-        {/* Action Row */}
+        {/* Immediate Tend Confirmation */}
+        {tendFeedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-tend-feedback={creature.instanceId}
+            className="rounded-xl bg-[#D7EFE1] border-2 border-[#271D19]/35 px-3 py-2 flex items-center gap-2 text-xs font-extrabold text-[#271D19] tabular-nums"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#3B732B]" />
+            <span className="min-w-0 truncate">
+              Tended {tendFeedback.creatureName} · Care {tendFeedback.careCount} · Bond Lv
+              {tendFeedback.bondLevel}
+              {tendFeedback.leveledUp ? ' · Bond Level Up!' : ''}
+            </span>
+          </div>
+        )}
+
+        {/* Action Row: Care, Rename, Station Assignment */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!creature.careReady}
+            onClick={() => handleTend(creature)}
+            data-tend-button={creature.instanceId}
+            aria-label={
+              creature.careReady
+                ? `Tend ${creature.name} (${creature.speciesName})`
+                : `${creature.name} care refreshes after completing the next harvest batch`
+            }
+            className={`min-h-[44px] px-3.5 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
+              creature.careReady
+                ? 'bg-[#7CECD2] border-[#271D19] shadow-[0_2px_0_#271D19] text-[#271D19] hover:bg-[#69DFC4] active:translate-y-[1px] active:shadow-none'
+                : 'bg-[#E8DFCE] border-[#271D19]/25 text-[#5D4C42] opacity-85 cursor-not-allowed'
+            }`}
+          >
+            <Heart className="h-4 w-4 shrink-0" />
+            <span>{creature.careReady ? 'Tend' : 'Tended · Next Batch'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleNicknameEditor(creature)}
+            aria-expanded={isEditingNickname}
+            data-rename-button={creature.instanceId}
+            aria-label={`Rename ${creature.name} (${creature.speciesName})`}
+            className="min-h-[44px] px-3 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#EFE7D6] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
+          >
+            <Pencil className="h-3.5 w-3.5 shrink-0" />
+            <span>{isEditingNickname ? 'Close Rename' : 'Rename'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => handleToggleCreaturePicker(creature.instanceId)}
             aria-expanded={isPickerOpen}
             aria-label={
               isAssigned
-                ? `Switch station for ${creature.speciesName} (${creature.instanceId})`
-                : `Assign ${creature.speciesName} (${creature.instanceId}) to a Work Station`
+                ? `Switch station for ${creature.name} (${creature.instanceId})`
+                : `Assign ${creature.name} (${creature.instanceId}) to a Work Station`
             }
             className={`flex-1 min-w-[140px] min-h-[44px] px-3.5 rounded-xl border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:translate-y-[1px] active:shadow-none transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19] ${
               isAssigned
@@ -450,13 +655,88 @@ export const StableModal: React.FC<StableModalProps> = ({
                 onUnassignCreature(creature.instanceId);
                 setActiveCreaturePickerId(null);
               }}
-              aria-label={`Unassign ${creature.speciesName} (${creature.instanceId})`}
+              aria-label={`Unassign ${creature.name} (${creature.instanceId})`}
               className="min-h-[44px] px-3.5 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#EFE7D6] active:translate-y-[1px] active:shadow-none transition-all whitespace-nowrap inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#271D19]"
             >
               Unassign
             </button>
           )}
         </div>
+
+        {/* Inline Nickname Editor inside Creature Card */}
+        {isEditingNickname && (
+          <form
+            onSubmit={(event) => handleSubmitNickname(event, creature)}
+            data-nickname-editor={creature.instanceId}
+            className="rounded-xl bg-[#FAF6EE] border-2 border-[#271D19]/25 p-2.5 flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor={`nickname-input-${creature.instanceId}`}
+                className="text-[11px] font-extrabold uppercase tracking-wide text-[#5D4C42]"
+              >
+                Creature Nickname
+              </label>
+              <span className="text-[11px] font-bold text-[#5D4C42] tabular-nums">
+                {nicknameDraft.trim().length}/{CREATURE_NICKNAME_MAX_LENGTH}
+              </span>
+            </div>
+
+            <input
+              id={`nickname-input-${creature.instanceId}`}
+              type="text"
+              value={nicknameDraft}
+              maxLength={CREATURE_NICKNAME_MAX_LENGTH}
+              onChange={(event) => {
+                setNicknameDraft(event.target.value);
+                if (nicknameError) {
+                  setNicknameError(null);
+                }
+              }}
+              placeholder={creature.speciesName}
+              className="w-full min-h-[44px] px-3 rounded-xl bg-white border-2 border-[#271D19]/35 text-sm font-bold text-[#271D19] placeholder:text-[#7A6356] focus:border-[#271D19] focus:outline-none"
+            />
+
+            {nicknameError && (
+              <p role="alert" className="text-xs font-bold text-[#9C3328]">
+                {nicknameError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#6EAD53] border-2 border-[#271D19] shadow-[0_2px_0_#271D19] text-xs font-extrabold text-[#FAF6EE] hover:bg-[#5F9D45] active:translate-y-[1px] active:shadow-none whitespace-nowrap"
+              >
+                Save Name
+              </button>
+
+              {hasCustomNickname && (
+                <button
+                  type="button"
+                  onClick={() => handleResetNickname(creature)}
+                  data-reset-nickname-button={creature.instanceId}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#E5DAC3] whitespace-nowrap inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  <span>Reset to Species</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingNicknameId(null);
+                  setNicknameDraft('');
+                  setNicknameError(null);
+                }}
+                className="min-h-[44px] px-3 rounded-xl bg-[#FAF6EE] border-2 border-[#271D19]/35 text-xs font-bold text-[#5D4C42] hover:bg-[#EFE7D6] whitespace-nowrap"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Inline Station Picker inside Creature Card */}
         {isPickerOpen && (
@@ -491,7 +771,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                         </span>
                       ) : station.occupied && station.worker ? (
                         <span>
-                          Occupied by {station.worker.speciesName} ·{' '}
+                          Occupied by {station.worker.name} ·{' '}
                           {matchesAffinity ? 'Matches affinity' : 'Off-affinity'}
                         </span>
                       ) : (
@@ -571,7 +851,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                 type="button"
                 aria-pressed={subView === 'roster'}
                 onClick={() => onChangeSubView('roster')}
-                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
+                className={`min-h-[44px] px-2.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
                   subView === 'roster'
                     ? 'bg-[#FFD15C] text-[#271D19]'
                     : 'text-[#5D4C42] hover:text-[#271D19]'
@@ -583,7 +863,7 @@ export const StableModal: React.FC<StableModalProps> = ({
                 type="button"
                 aria-pressed={subView === 'collection'}
                 onClick={() => onChangeSubView('collection')}
-                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
+                className={`min-h-[44px] px-2.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
                   subView === 'collection'
                     ? 'bg-[#D7EFE1] text-[#271D19]'
                     : 'text-[#5D4C42] hover:text-[#271D19]'

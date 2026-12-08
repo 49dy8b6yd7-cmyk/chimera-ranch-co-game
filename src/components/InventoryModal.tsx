@@ -313,9 +313,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           {creature.name}
                         </p>
                         <p className="text-xs font-bold text-[#4B7E36] truncate tabular-nums">
-                          <span>{creature.speciesName}</span>
+                          <span>Species: {creature.speciesName}</span>
                           <span aria-hidden="true"> · </span>
-                          <span>ID: {creature.instanceId}</span>
+                          <span>Bond Lv{creature.bondLevel}</span>
                         </p>
                         <p className="text-xs font-medium text-[#5D4C42] truncate tabular-nums">
                           <span>From {creature.sourcePlotLabel}</span>

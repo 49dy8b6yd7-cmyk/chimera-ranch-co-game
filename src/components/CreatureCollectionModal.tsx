@@ -192,12 +192,22 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
                     {/* Individual Details */}
                     <div className="min-w-0 flex-1 flex flex-col gap-1">
                       <p className="text-sm sm:text-base font-extrabold text-[#271D19] leading-tight truncate">
-                        {creature.speciesName}
+                        {creature.name}
+                      </p>
+
+                      <p className="text-xs font-bold text-[#4B7E36] truncate tabular-nums">
+                        <span>Species: {creature.speciesName}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>Bond Lv{creature.bondLevel}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>
+                          {creature.careReady ? 'Care Ready' : 'Refreshes Next Batch'}
+                        </span>
                       </p>
 
                       <p
                         className={`text-xs font-bold tabular-nums ${
-                          isAssigned ? 'text-[#4B7E36]' : 'text-[#5D4C42]'
+                          isAssigned ? 'text-[#3B732B]' : 'text-[#5D4C42]'
                         }`}
                       >
                         {isAssigned ? (

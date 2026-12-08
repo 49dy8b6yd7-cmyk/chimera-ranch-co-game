@@ -26,9 +26,13 @@ import type {
   ChimeraRanchSaveV8,
   CollectedCreatureRecord,
   CreatureBondLevel,
+  CreatureNicknameResult,
   CreatureSpeciesId,
+  CreatureTendResult,
   CropGrowthStage,
   CropId,
+  HarvestCareBatchMember,
+  HarvestCareBatchState,
   InventoryCreatureEntryV8,
   InventoryMaterialEntry,
   InventorySeedEntry,
@@ -38,6 +42,7 @@ import type {
   OwnedCreatureRecordV8,
   PersistSaveResultV8,
   PlotMutationResultV8,
+  RanchPlot,
   SaveLoadReportV8,
   StableAssignmentRecordV8,
   StableSnapshotV8,
@@ -94,9 +99,197 @@ export {
 export const SAVE_STORAGE_KEY_V8 = 'chimera_ranch_save_v8';
 export const SAVE_BACKUP_KEY_V8 = 'chimera_ranch_save_backup_v8';
 export const SAVE_DAMAGED_KEY_V8 = 'chimera_ranch_save_damaged_v8';
+export const CREATURE_NICKNAME_MAX_LENGTH = 24;
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+}
+
+export function createEmptyCareBatchState(): HarvestCareBatchState {
+  return {
+    batchSequence: 0,
+    activeBatchId: null,
+    activeBatchMembers: [],
+    collectedTokens: [],
+    refreshed: false,
+    nextBatchMembers: [],
+    nextBatchCollectedTokens: [],
+    plotActiveTokens: {},
+    nextPlantSeq: 1,
+  };
+}
+
+export function deriveInitialCareBatchFromPlots(
+  plots: RanchPlot[]
+): HarvestCareBatchState {
+  const activeBatchMembers: HarvestCareBatchMember[] = [];
+  const plotActiveTokens: Record<string, string> = {};
+  let nextSeq = 1;
+
+  for (const plot of plots) {
+    if (
+      plot.status === 'planted' ||
+      plot.status === 'growing' ||
+      plot.status === 'emerged'
+    ) {
+      const token = `crop-${nextSeq}`;
+      nextSeq += 1;
+      activeBatchMembers.push({ token, plotId: plot.id });
+      plotActiveTokens[plot.id] = token;
+    }
+  }
+
+  if (activeBatchMembers.length === 0) {
+    return createEmptyCareBatchState();
+  }
+
+  return {
+    batchSequence: 1,
+    activeBatchId: 'batch-1',
+    activeBatchMembers,
+    collectedTokens: [],
+    refreshed: false,
+    nextBatchMembers: [],
+    nextBatchCollectedTokens: [],
+    plotActiveTokens,
+    nextPlantSeq: nextSeq,
+  };
+}
+
+function validateCareBatchMemberArray(
+  raw: unknown,
+  plotIds: Set<string>,
+  seenTokens: Set<string>
+): raw is HarvestCareBatchMember[] {
+  if (!Array.isArray(raw)) return false;
+  for (const member of raw) {
+    if (
+      !member ||
+      typeof member !== 'object' ||
+      Array.isArray(member) ||
+      typeof (member as HarvestCareBatchMember).token !== 'string' ||
+      !(member as HarvestCareBatchMember).token.trim() ||
+      typeof (member as HarvestCareBatchMember).plotId !== 'string' ||
+      !plotIds.has((member as HarvestCareBatchMember).plotId) ||
+      seenTokens.has((member as HarvestCareBatchMember).token)
+    ) {
+      return false;
+    }
+    seenTokens.add((member as HarvestCareBatchMember).token);
+  }
+  return true;
+}
+
+function validateCareBatchCandidate(
+  candidate: unknown,
+  plots: RanchPlot[],
+  plotIds: Set<string>
+): candidate is HarvestCareBatchState {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    return false;
+  }
+
+  const batch = candidate as Partial<HarvestCareBatchState>;
+  if (!isNonNegativeInteger(batch.batchSequence)) return false;
+  if (!isPositiveInteger(batch.nextPlantSeq)) return false;
+  if (typeof batch.refreshed !== 'boolean') return false;
+  if (
+    batch.activeBatchId !== null &&
+    (typeof batch.activeBatchId !== 'string' || !batch.activeBatchId.trim())
+  ) {
+    return false;
+  }
+
+  const seenTokens = new Set<string>();
+  if (!validateCareBatchMemberArray(batch.activeBatchMembers, plotIds, seenTokens)) {
+    return false;
+  }
+  const activeTokenSet = new Set(batch.activeBatchMembers.map((m) => m.token));
+
+  if (!validateCareBatchMemberArray(batch.nextBatchMembers, plotIds, seenTokens)) {
+    return false;
+  }
+  const nextTokenSet = new Set(batch.nextBatchMembers.map((m) => m.token));
+
+  if (!Array.isArray(batch.collectedTokens)) return false;
+  const seenCollected = new Set<string>();
+  for (const token of batch.collectedTokens) {
+    if (
+      typeof token !== 'string' ||
+      !activeTokenSet.has(token) ||
+      seenCollected.has(token)
+    ) {
+      return false;
+    }
+    seenCollected.add(token);
+  }
+
+  if (!Array.isArray(batch.nextBatchCollectedTokens)) return false;
+  const seenNextCollected = new Set<string>();
+  for (const token of batch.nextBatchCollectedTokens) {
+    if (
+      typeof token !== 'string' ||
+      !nextTokenSet.has(token) ||
+      seenNextCollected.has(token)
+    ) {
+      return false;
+    }
+    seenNextCollected.add(token);
+  }
+
+  if (batch.activeBatchId === null) {
+    if (
+      batch.activeBatchMembers.length > 0 ||
+      batch.collectedTokens.length > 0 ||
+      batch.nextBatchMembers.length > 0 ||
+      batch.nextBatchCollectedTokens.length > 0
+    ) {
+      return false;
+    }
+  } else if (batch.activeBatchMembers.length === 0) {
+    return false;
+  }
+
+  if (
+    !batch.plotActiveTokens ||
+    typeof batch.plotActiveTokens !== 'object' ||
+    Array.isArray(batch.plotActiveTokens)
+  ) {
+    return false;
+  }
+
+  const plotStatusMap = new Map(plots.map((p) => [p.id, p.status]));
+  const seenPlotTokens = new Set<string>();
+  for (const [plotId, token] of Object.entries(batch.plotActiveTokens)) {
+    if (!plotIds.has(plotId) || typeof token !== 'string' || !token.trim()) {
+      return false;
+    }
+    const status = plotStatusMap.get(plotId);
+    if (status !== 'planted' && status !== 'growing' && status !== 'emerged') {
+      return false;
+    }
+    if (seenPlotTokens.has(token)) {
+      return false;
+    }
+    seenPlotTokens.add(token);
+  }
+
+  return true;
+}
+
+function normalizeCareBatchState(save: ChimeraRanchSaveV8): HarvestCareBatchState {
+  const plotIds = new Set((save.plots ?? []).map((p) => p.id));
+  if (
+    save.careBatch !== undefined &&
+    validateCareBatchCandidate(save.careBatch, save.plots ?? [], plotIds)
+  ) {
+    return cloneJsonValue(save.careBatch);
+  }
+  return deriveInitialCareBatchFromPlots(save.plots ?? []);
 }
 
 /**
@@ -150,6 +343,7 @@ export function createDefaultV8Save(): ChimeraRanchSaveV8 {
     codex: createDefaultCodex(),
     progression: createDefaultProgression(0, ['convergence_sprout']),
     narrative: createDefaultNarrative(),
+    careBatch: createEmptyCareBatchState(),
     audioEnabled: true,
     updatedAt: new Date().toISOString(),
   };
@@ -499,6 +693,13 @@ export function validateV8SaveCandidate(
     return false;
   }
 
+  if (
+    save.careBatch !== undefined &&
+    !validateCareBatchCandidate(save.careBatch, save.plots, plotIds)
+  ) {
+    return false;
+  }
+
   return true;
 }
 
@@ -625,6 +826,7 @@ export function migrateV7ToV8(v7Save: ChimeraRanchSaveV7): ChimeraRanchSaveV8 | 
     codex: clonedSource.codex,
     progression: clonedSource.progression,
     narrative: clonedSource.narrative,
+    careBatch: deriveInitialCareBatchFromPlots(clonedSource.plots),
     audioEnabled: clonedSource.audioEnabled,
     updatedAt: clonedSource.updatedAt,
   };
@@ -637,6 +839,12 @@ export function parseStrictV8Save(rawJson: string): ChimeraRanchSaveV8 | null {
     const parsed: unknown = JSON.parse(rawJson);
     if (!validateV8SaveCandidate(parsed)) {
       return null;
+    }
+    if (parsed.careBatch === undefined) {
+      return {
+        ...parsed,
+        careBatch: deriveInitialCareBatchFromPlots(parsed.plots),
+      };
     }
     return parsed;
   } catch {
@@ -657,7 +865,15 @@ export function parseAndMigrateToV8Save(rawJson: string): ChimeraRanchSaveV8 | n
 
     const candidate = parsed as Record<string, unknown>;
     if (candidate.schemaVersion === 8) {
-      return validateV8SaveCandidate(candidate) ? candidate : null;
+      if (!validateV8SaveCandidate(candidate)) {
+        return null;
+      }
+      return candidate.careBatch === undefined
+        ? {
+            ...candidate,
+            careBatch: deriveInitialCareBatchFromPlots(candidate.plots),
+          }
+        : candidate;
     }
 
     if (candidate.schemaVersion === 7) {
@@ -738,6 +954,7 @@ function preserveDamagedV8Snapshot(storage: Storage, rawDamaged: string): void {
 export function persistV8SaveSafe(save: ChimeraRanchSaveV8): PersistSaveResultV8 {
   const candidate: ChimeraRanchSaveV8 = {
     ...save,
+    careBatch: save.careBatch ?? deriveInitialCareBatchFromPlots(save.plots ?? []),
     schemaVersion: 8,
     saveSequence: Math.max(1, Math.floor((save.saveSequence || 0) + 1)),
     updatedAt: new Date().toISOString(),
@@ -1201,8 +1418,52 @@ export function plantCropInV8Save(
   }
 
   const cropDef = getCropDefinition(cropId);
+  const currentBatch = normalizeCareBatchState(save);
+  const plantToken = `crop-${currentBatch.nextPlantSeq}`;
+  const nextPlotActiveTokens: Record<string, string> = {
+    ...currentBatch.plotActiveTokens,
+    [plotId]: plantToken,
+  };
+
+  let nextCareBatch: HarvestCareBatchState;
+  if (currentBatch.activeBatchId === null) {
+    const nextBatchSeq = currentBatch.batchSequence + 1;
+    nextCareBatch = {
+      batchSequence: nextBatchSeq,
+      activeBatchId: `batch-${nextBatchSeq}`,
+      activeBatchMembers: [{ token: plantToken, plotId }],
+      collectedTokens: [],
+      refreshed: false,
+      nextBatchMembers: [],
+      nextBatchCollectedTokens: [],
+      plotActiveTokens: nextPlotActiveTokens,
+      nextPlantSeq: currentBatch.nextPlantSeq + 1,
+    };
+  } else if (currentBatch.collectedTokens.length === 0 && !currentBatch.refreshed) {
+    nextCareBatch = {
+      ...currentBatch,
+      activeBatchMembers: [
+        ...currentBatch.activeBatchMembers,
+        { token: plantToken, plotId },
+      ],
+      plotActiveTokens: nextPlotActiveTokens,
+      nextPlantSeq: currentBatch.nextPlantSeq + 1,
+    };
+  } else {
+    nextCareBatch = {
+      ...currentBatch,
+      nextBatchMembers: [
+        ...currentBatch.nextBatchMembers,
+        { token: plantToken, plotId },
+      ],
+      plotActiveTokens: nextPlotActiveTokens,
+      nextPlantSeq: currentBatch.nextPlantSeq + 1,
+    };
+  }
+
   const persistResult = persistV8SaveSafe({
     ...save,
+    careBatch: nextCareBatch,
     inventory: {
       ...save.inventory,
       seeds: {
@@ -1419,6 +1680,8 @@ export function executeAtomicHarvestTransactionV8(
     newlyUnlockedSpecies: false,
     newlyUnlockedCropIds: [],
     rewardAmount: 0,
+    careBatchRefreshed: false,
+    refreshedCreatureCount: 0,
     persisted: false,
     warning,
     errorReason,
@@ -1520,6 +1783,137 @@ export function executeAtomicHarvestTransactionV8(
 
   const nextBalance = save.ranchResourceBalance + COLLECTION_REWARD_AMOUNT;
 
+  // Resolve Harvest-Batch care progression atomically
+  const currentBatch = normalizeCareBatchState(save);
+  const nextPlotActiveTokens = { ...currentBatch.plotActiveTokens };
+  let harvestedToken = nextPlotActiveTokens[plotId];
+  delete nextPlotActiveTokens[plotId];
+
+  let nextCareBatch: HarvestCareBatchState = {
+    ...currentBatch,
+    plotActiveTokens: nextPlotActiveTokens,
+  };
+
+  if (!harvestedToken) {
+    // Fallback if a save injected an active plot directly without planting via plantCropInV8Save
+    const uncollectedMatch = currentBatch.activeBatchMembers.find(
+      (m) => m.plotId === plotId && !currentBatch.collectedTokens.includes(m.token)
+    );
+    if (uncollectedMatch) {
+      harvestedToken = uncollectedMatch.token;
+    } else {
+      const nextUncollected = currentBatch.nextBatchMembers.find(
+        (m) =>
+          m.plotId === plotId && !currentBatch.nextBatchCollectedTokens.includes(m.token)
+      );
+      if (nextUncollected) {
+        harvestedToken = nextUncollected.token;
+      } else {
+        const syntheticToken = `crop-${nextCareBatch.nextPlantSeq}`;
+        nextCareBatch.nextPlantSeq += 1;
+        harvestedToken = syntheticToken;
+        if (nextCareBatch.activeBatchId === null) {
+          const nextSeq = nextCareBatch.batchSequence + 1;
+          nextCareBatch.batchSequence = nextSeq;
+          nextCareBatch.activeBatchId = `batch-${nextSeq}`;
+          nextCareBatch.activeBatchMembers = [{ token: syntheticToken, plotId }];
+          nextCareBatch.collectedTokens = [];
+          nextCareBatch.refreshed = false;
+        } else if (nextCareBatch.collectedTokens.length === 0 && !nextCareBatch.refreshed) {
+          nextCareBatch.activeBatchMembers = [
+            ...nextCareBatch.activeBatchMembers,
+            { token: syntheticToken, plotId },
+          ];
+        } else {
+          nextCareBatch.nextBatchMembers = [
+            ...nextCareBatch.nextBatchMembers,
+            { token: syntheticToken, plotId },
+          ];
+        }
+      }
+    }
+  }
+
+  let careBatchRefreshed = false;
+  let refreshedCreatureCount = 0;
+  const isActiveBatchMember = nextCareBatch.activeBatchMembers.some(
+    (m) => m.token === harvestedToken
+  );
+  const isNextBatchMember = nextCareBatch.nextBatchMembers.some(
+    (m) => m.token === harvestedToken
+  );
+
+  if (
+    isActiveBatchMember &&
+    !nextCareBatch.refreshed &&
+    !nextCareBatch.collectedTokens.includes(harvestedToken)
+  ) {
+    const updatedCollected = [...nextCareBatch.collectedTokens, harvestedToken];
+    if (
+      updatedCollected.length >= nextCareBatch.activeBatchMembers.length &&
+      nextCareBatch.activeBatchMembers.length > 0
+    ) {
+      careBatchRefreshed = true;
+      refreshedCreatureCount = save.ownedCreatures.filter(
+        (creature) => !creature.careReady
+      ).length;
+
+      const nextCollectedSet = new Set(nextCareBatch.nextBatchCollectedTokens);
+      const remainingNext = nextCareBatch.nextBatchMembers.filter(
+        (m) => !nextCollectedSet.has(m.token)
+      );
+
+      if (remainingNext.length > 0) {
+        const nextSeq = nextCareBatch.batchSequence + 1;
+        nextCareBatch = {
+          batchSequence: nextSeq,
+          activeBatchId: `batch-${nextSeq}`,
+          activeBatchMembers: remainingNext,
+          collectedTokens: [],
+          refreshed: false,
+          nextBatchMembers: [],
+          nextBatchCollectedTokens: [],
+          plotActiveTokens: nextPlotActiveTokens,
+          nextPlantSeq: nextCareBatch.nextPlantSeq,
+        };
+      } else {
+        nextCareBatch = {
+          batchSequence: nextCareBatch.batchSequence,
+          activeBatchId: null,
+          activeBatchMembers: [],
+          collectedTokens: [],
+          refreshed: false,
+          nextBatchMembers: [],
+          nextBatchCollectedTokens: [],
+          plotActiveTokens: nextPlotActiveTokens,
+          nextPlantSeq: nextCareBatch.nextPlantSeq,
+        };
+      }
+    } else {
+      nextCareBatch = {
+        ...nextCareBatch,
+        collectedTokens: updatedCollected,
+      };
+    }
+  } else if (
+    isNextBatchMember &&
+    !nextCareBatch.nextBatchCollectedTokens.includes(harvestedToken)
+  ) {
+    nextCareBatch = {
+      ...nextCareBatch,
+      nextBatchCollectedTokens: [
+        ...nextCareBatch.nextBatchCollectedTokens,
+        harvestedToken,
+      ],
+    };
+  }
+
+  const nextExistingCreatures: OwnedCreatureRecordV8[] = careBatchRefreshed
+    ? save.ownedCreatures.map((creature) =>
+        creature.careReady ? creature : { ...creature, careReady: true }
+      )
+    : save.ownedCreatures;
+
   const candidate: ChimeraRanchSaveV8 = {
     ...save,
     ranchResourceBalance: nextBalance,
@@ -1529,7 +1923,7 @@ export function executeAtomicHarvestTransactionV8(
       ranchResource: nextBalance,
     },
     collectedCreatures: [...save.collectedCreatures, legacyRecord],
-    ownedCreatures: [...save.ownedCreatures, ownedCreature],
+    ownedCreatures: [...nextExistingCreatures, ownedCreature],
     codex: {
       ...save.codex,
       [speciesDef.id]: {
@@ -1545,6 +1939,7 @@ export function executeAtomicHarvestTransactionV8(
       unlockedCropIds: nextUnlockedCropIds,
       starterSeedGrantedCropIds: CROP_IDS.filter((id) => grantedStarterSet.has(id)),
     },
+    careBatch: nextCareBatch,
     plots: save.plots.map((plot) =>
       plot.id === plotId
         ? {
@@ -1572,6 +1967,8 @@ export function executeAtomicHarvestTransactionV8(
     newlyUnlockedSpecies,
     newlyUnlockedCropIds,
     rewardAmount: COLLECTION_REWARD_AMOUNT,
+    careBatchRefreshed,
+    refreshedCreatureCount,
     persisted: persistResult.ok,
     warning: persistResult.warning,
   };
@@ -1584,6 +1981,8 @@ export interface CollectCreatureResultV8 {
   returnedSeedCropId: CropId;
   returnedSeedAmount: number;
   grantedStarterSeedCropIds: CropId[];
+  careBatchRefreshed: boolean;
+  refreshedCreatureCount: number;
   persisted: boolean;
   warning: string | null;
 }
@@ -1606,6 +2005,8 @@ export function collectCreatureFromV8Save(
     returnedSeedCropId: result.returnedSeedCropId,
     returnedSeedAmount: result.returnedSeedAmount,
     grantedStarterSeedCropIds: result.grantedStarterSeedCropIds,
+    careBatchRefreshed: result.careBatchRefreshed,
+    refreshedCreatureCount: result.refreshedCreatureCount,
     persisted: result.persisted,
     warning: result.warning,
   };
@@ -2125,6 +2526,7 @@ export function getInventorySnapshotV8(save: ChimeraRanchSaveV8): InventorySnaps
       isAffinityMatch: assignedStationId !== null && assignedStationId === nativeAffinity,
       careCount: toSafeNonNegativeIntV8(owned.careCount),
       careReady: typeof owned.careReady === 'boolean' ? owned.careReady : true,
+      bondLevel: deriveBondLevelFromCareCount(toSafeNonNegativeIntV8(owned.careCount)),
       workCycleCounter: toSafeNonNegativeIntV8(owned.workCycleCounter),
     });
   }
@@ -2224,3 +2626,217 @@ export function getStableSnapshotV8(save: ChimeraRanchSaveV8): StableSnapshotV8 
     capacityLimit: null,
   };
 }
+
+// =========================================================================
+// CREATURE CARE, BOND PROGRESSION, AND NICKNAMES (PHASE 3 M3)
+// =========================================================================
+
+export interface CreatureCareActionOptions {
+  allowInMemoryFallback?: boolean;
+}
+
+/**
+ * Tends an owned creature when careReady === true.
+ * Increments careCount by 1, sets careReady = false, persists atomically (rolling back
+ * on storage failure unless allowInMemoryFallback is enabled), and never touches
+ * workCycleCounter, materials, Ranch Resource, seeds, crops, or station assignments.
+ */
+export function tendCreatureInV8Save(
+  save: ChimeraRanchSaveV8,
+  creatureInstanceId: string,
+  options: CreatureCareActionOptions = {}
+): CreatureTendResult {
+  const fail = (
+    errorReason: CreatureTendResult['errorReason'],
+    warning: string | null = null
+  ): CreatureTendResult => ({
+    ok: false,
+    nextSave: save,
+    persisted: false,
+    warning,
+    errorReason,
+  });
+
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned) {
+    return fail('creature_not_found');
+  }
+  if (targetOwned.careReady !== true) {
+    return fail('care_not_ready');
+  }
+
+  const currentCare = toSafeNonNegativeIntV8(targetOwned.careCount);
+  const nextCare = currentCare + 1;
+  const previousBondLevel = deriveBondLevelFromCareCount(currentCare);
+  const nextBondLevel = deriveBondLevelFromCareCount(nextCare);
+
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    ownedCreatures: save.ownedCreatures.map((creature) =>
+      creature.instanceId === creatureInstanceId
+        ? {
+            ...creature,
+            careCount: nextCare,
+            careReady: false,
+          }
+        : creature
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return fail('persistence_failed', persistResult.warning);
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+    creatureInstanceId,
+    careCount: nextCare,
+    careReady: false,
+    previousBondLevel,
+    bondLevel: nextBondLevel,
+  };
+}
+
+/**
+ * Updates an owned creature's nickname on OwnedCreatureRecordV8.name.
+ * Trims surrounding whitespace, enforces CREATURE_NICKNAME_MAX_LENGTH (24 chars),
+ * rejects empty/whitespace-only/control-character strings safely, and preserves
+ * speciesId, ownership, and assignedStationId.
+ */
+export function updateCreatureNicknameInV8Save(
+  save: ChimeraRanchSaveV8,
+  creatureInstanceId: string,
+  rawNickname: string,
+  options: CreatureCareActionOptions = {}
+): CreatureNicknameResult {
+  const fail = (
+    errorReason: CreatureNicknameResult['errorReason'],
+    warning: string | null = null
+  ): CreatureNicknameResult => ({
+    ok: false,
+    nextSave: save,
+    persisted: false,
+    warning,
+    errorReason,
+  });
+
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned) {
+    return fail('creature_not_found');
+  }
+
+  if (typeof rawNickname !== 'string') {
+    return fail('invalid_nickname');
+  }
+
+  // Reject ASCII control characters / non-printable control bytes
+  for (let i = 0; i < rawNickname.length; i += 1) {
+    const code = rawNickname.charCodeAt(i);
+    if ((code >= 0 && code <= 31) || code === 127) {
+      return fail('invalid_nickname');
+    }
+  }
+
+  const trimmed = rawNickname.trim();
+  if (trimmed.length === 0) {
+    return fail('empty_nickname');
+  }
+  if (trimmed.length > CREATURE_NICKNAME_MAX_LENGTH) {
+    return fail('nickname_too_long');
+  }
+
+  const previousName = targetOwned.name;
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    ownedCreatures: save.ownedCreatures.map((creature) =>
+      creature.instanceId === creatureInstanceId
+        ? {
+            ...creature,
+            name: trimmed,
+          }
+        : creature
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return fail('persistence_failed', persistResult.warning);
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+    creatureInstanceId,
+    previousName,
+    name: trimmed,
+  };
+}
+
+/**
+ * Resets an owned creature's nickname back to its canonical species name
+ * while preserving speciesId, ownership, Bond/care, and station assignment.
+ */
+export function resetCreatureNicknameInV8Save(
+  save: ChimeraRanchSaveV8,
+  creatureInstanceId: string,
+  options: CreatureCareActionOptions = {}
+): CreatureNicknameResult {
+  const fail = (
+    errorReason: CreatureNicknameResult['errorReason'],
+    warning: string | null = null
+  ): CreatureNicknameResult => ({
+    ok: false,
+    nextSave: save,
+    persisted: false,
+    warning,
+    errorReason,
+  });
+
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned) {
+    return fail('creature_not_found');
+  }
+
+  const canonicalSpeciesId = normalizeCreatureSpeciesId(targetOwned.speciesId);
+  const defaultSpeciesName = canonicalSpeciesId
+    ? CREATURE_SPECIES_REGISTRY[canonicalSpeciesId].name
+    : CREATURE_SPECIES_REGISTRY.convergence_creature.name;
+
+  const previousName = targetOwned.name;
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    ownedCreatures: save.ownedCreatures.map((creature) =>
+      creature.instanceId === creatureInstanceId
+        ? {
+            ...creature,
+            name: defaultSpeciesName,
+          }
+        : creature
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return fail('persistence_failed', persistResult.warning);
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+    creatureInstanceId,
+    previousName,
+    name: defaultSpeciesName,
+  };
+}
+
