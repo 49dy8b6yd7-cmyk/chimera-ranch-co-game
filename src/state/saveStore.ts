@@ -82,7 +82,7 @@ export const NEXT_OBJECTIVE_TITLE = 'Objective: Keep the Ranch Running';
 export const NEXT_OBJECTIVE_DESCRIPTION =
   'Your first creature is recorded. Keep tending plots, collecting creatures, and building your ranch reserves.';
 
-const INITIAL_PLOT_TEMPLATES: Array<Pick<RanchPlot, 'id' | 'code' | 'label' | 'col' | 'row'>> = [
+export const INITIAL_PLOT_TEMPLATES: Array<Pick<RanchPlot, 'id' | 'code' | 'label' | 'col' | 'row'>> = [
   { id: 'plot-01', code: '01', label: 'Plot 01', col: 0, row: 0 },
   { id: 'plot-02', code: '02', label: 'Plot 02', col: 1, row: 0 },
   { id: 'plot-03', code: '03', label: 'Plot 03', col: 0, row: 1 },

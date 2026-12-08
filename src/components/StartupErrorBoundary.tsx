@@ -9,6 +9,9 @@ interface StartupErrorBoundaryState {
 }
 
 const RANCH_SAVE_KEYS = [
+  'chimera_ranch_save_v8',
+  'chimera_ranch_save_backup_v8',
+  'chimera_ranch_save_damaged_v8',
   'chimera_ranch_save_v7',
   'chimera_ranch_save_backup_v7',
   'chimera_ranch_save_damaged_v7',

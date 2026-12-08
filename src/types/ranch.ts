@@ -39,13 +39,55 @@ export interface CropDefinition {
   };
 }
 
+export type WorkStationId =
+  | 'convergence_anchor'
+  | 'earthwork'
+  | 'hearthkeeping'
+  | 'embercraft';
+
+export type LegacyStableStationId = 'ranch_stable';
+
+export type MaterialId =
+  | 'aether_dust'
+  | 'rich_loam'
+  | 'woven_charm'
+  | 'ember_spark';
+
+export type CreatureBondLevel = 1 | 2 | 3 | 4 | 5;
+
+export interface WorkStationDefinition {
+  id: WorkStationId;
+  name: string;
+  nativeAffinity: WorkStationId;
+  materialId: MaterialId;
+  unlockRequirementCollections: number;
+  description: string;
+  presentation: {
+    palettePrimary: string;
+    paletteAccent: string;
+    iconKey: string;
+  };
+}
+
+export interface MaterialDefinition {
+  id: MaterialId;
+  name: string;
+  description: string;
+  sourceStationId: WorkStationId;
+  presentation: {
+    palettePrimary: string;
+    paletteAccent: string;
+    iconKey: string;
+  };
+}
+
 export interface CreatureSpeciesDefinition {
   id: CreatureSpeciesId;
   name: string;
   legacyIds: readonly LegacyCreatureId[];
   sourceCropId: CropId;
   description: string;
-  stableAffinity: string;
+  stableAffinity: WorkStationId;
   presentation: {
     palettePrimary: string;
     paletteAccent: string;
@@ -84,10 +126,29 @@ export interface OwnedCreatureRecord {
   assignedStationId: string | null;
 }
 
+export interface OwnedCreatureRecordV8 {
+  instanceId: string;
+  speciesId: CreatureSpeciesId;
+  name: string;
+  sourcePlotId: string;
+  collectedAt: string;
+  assignedStationId: WorkStationId | null;
+  careCount: number;
+  careReady: boolean;
+  workCycleCounter: number;
+}
+
 export interface StableAssignmentRecord {
   assignmentId: string;
   creatureInstanceId: string;
   stationId: string;
+  assignedAt: string;
+}
+
+export interface StableAssignmentRecordV8 {
+  assignmentId: string;
+  creatureInstanceId: string;
+  stationId: WorkStationId;
   assignedAt: string;
 }
 
@@ -167,6 +228,24 @@ export interface ChimeraRanchSaveV7 {
   updatedAt: string;
 }
 
+export interface ChimeraRanchSaveV8 {
+  schemaVersion: 8;
+  saveSequence: number;
+  ranchName: string;
+  selectedPlotId: string | null;
+  plots: RanchPlot[];
+  ranchResourceBalance: number;
+  inventory: InventoryState;
+  collectedCreatures: CollectedCreatureRecord[];
+  ownedCreatures: OwnedCreatureRecordV8[];
+  stableAssignments: StableAssignmentRecordV8[];
+  codex: Record<CreatureSpeciesId, CodexCreatureEntry>;
+  progression: ProgressionState;
+  narrative: NarrativeProgress;
+  audioEnabled: boolean;
+  updatedAt: string;
+}
+
 export type ChimeraRanchSave = ChimeraRanchSaveV7;
 
 export type SaveLoadStatus =
@@ -185,6 +264,13 @@ export interface PersistSaveResult {
   errorReason?: 'validation_failed' | 'storage_write_failed' | 'verification_failed';
 }
 
+export interface PersistSaveResultV8 {
+  ok: boolean;
+  save: ChimeraRanchSaveV8;
+  warning: string | null;
+  errorReason?: 'validation_failed' | 'storage_write_failed' | 'verification_failed';
+}
+
 export interface SaveLoadReport {
   status: SaveLoadStatus;
   save: ChimeraRanchSaveV7;
@@ -192,6 +278,15 @@ export interface SaveLoadReport {
   warning: string | null;
   recoveryMessage: string | null;
   migratedFromVersion?: 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+export interface SaveLoadReportV8 {
+  status: SaveLoadStatus;
+  save: ChimeraRanchSaveV8;
+  backupSave: ChimeraRanchSaveV8 | null;
+  warning: string | null;
+  recoveryMessage: string | null;
+  migratedFromVersion?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
 }
 
 export interface PlotMutationResult {
