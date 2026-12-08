@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RanchScene } from './components/RanchScene';
 import { HudOverlay, type CollectionNotice } from './components/HudOverlay';
 import { CodexModal } from './components/CodexModal';
+import { InventoryModal } from './components/InventoryModal';
 import { DialogueBox } from './components/DialogueBox';
 import { SaveRecoveryModal } from './components/SaveRecoveryModal';
 import { getDialogueSequence } from './data/narrativeDialogues';
@@ -77,6 +78,7 @@ export function App() {
   const [saveWarning, setSaveWarning] = useState<string | null>(() => initialReport.warning);
   const [justReset, setJustReset] = useState(false);
   const [isCodexOpen, setIsCodexOpen] = useState(false);
+  const [isInventoryOpen, setIsInventoryOpen] = useState(false);
   const [collectionNotice, setCollectionNotice] = useState<CollectionNotice | null>(null);
   const [revealingPlotIds, setRevealingPlotIds] = useState<Set<string>>(() => new Set());
   const [activeDialogue, setActiveDialogue] = useState<ActiveDialogueState | null>(() =>
@@ -398,6 +400,7 @@ export function App() {
     setRevealingPlotIds(new Set());
     setCollectionNotice(null);
     setIsCodexOpen(false);
+    setIsInventoryOpen(false);
     setRecoveryReport(null);
 
     if (noticeTimerRef.current !== null) {
@@ -424,12 +427,24 @@ export function App() {
 
   const handleOpenCodex = useCallback(() => {
     playPlotSelectSound(latestSaveRef.current.audioEnabled);
+    setIsInventoryOpen(false);
     setIsCodexOpen(true);
   }, []);
 
   const handleCloseCodex = useCallback(() => {
     playPlotDeselectSound(latestSaveRef.current.audioEnabled);
     setIsCodexOpen(false);
+  }, []);
+
+  const handleOpenInventory = useCallback(() => {
+    playPlotSelectSound(latestSaveRef.current.audioEnabled);
+    setIsCodexOpen(false);
+    setIsInventoryOpen(true);
+  }, []);
+
+  const handleCloseInventory = useCallback(() => {
+    playPlotDeselectSound(latestSaveRef.current.audioEnabled);
+    setIsInventoryOpen(false);
   }, []);
 
   const handleDismissNotice = useCallback(() => {
@@ -474,6 +489,7 @@ export function App() {
         onToggleAudio={handleToggleAudio}
         onDeselectPlot={handleClearSelection}
         onResetSave={handleResetSave}
+        onOpenInventory={handleOpenInventory}
         onOpenCodex={handleOpenCodex}
         onOpenRheaContact={handleOpenRheaContact}
         onDismissNotice={handleDismissNotice}
@@ -498,6 +514,12 @@ export function App() {
         isOpen={isCodexOpen}
         codex={saveState.codex}
         onClose={handleCloseCodex}
+      />
+
+      <InventoryModal
+        isOpen={isInventoryOpen}
+        saveState={saveState}
+        onClose={handleCloseInventory}
       />
 
       <SaveRecoveryModal

@@ -10,6 +10,7 @@ import {
   Sun,
   Sunrise,
   BookOpen,
+  Backpack,
   Compass,
   AlertTriangle,
   Download,
@@ -58,6 +59,7 @@ interface HudOverlayProps {
   onToggleAudio: () => void;
   onDeselectPlot: () => void;
   onResetSave: () => void;
+  onOpenInventory: () => void;
   onOpenCodex: () => void;
   onOpenRheaContact: () => void;
   onDismissNotice: () => void;
@@ -129,6 +131,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleAudio,
   onDeselectPlot,
   onResetSave,
+  onOpenInventory,
   onOpenCodex,
   onOpenRheaContact,
   onDismissNotice,
@@ -259,9 +262,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
-          {/* Row 2: Ranch Resource Balance & Codex Entry Point */}
+          {/* Row 2: Ranch Resource Balance, Inventory & Codex Entry Points */}
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#271D19]/12">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <span
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#7CECD2] border-2 border-[#271D19]"
                 aria-hidden="true"
@@ -279,24 +282,36 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <span className="text-xs font-bold text-[#5D4C42] truncate">
                 {RANCH_RESOURCE_NAME}:
               </span>
-              <span className="text-sm font-extrabold text-[#271D19] tabular-nums">
+              <span className="text-sm font-extrabold text-[#271D19] tabular-nums shrink-0">
                 {ranchResourceBalance}
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenCodex}
-              aria-label="Open Creature Codex"
-              className="min-h-[44px] px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
-            >
-              <BookOpen className="h-4 w-4 shrink-0" />
-              <span>Codex</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {unlockedCodexCount}/{CREATURE_SPECIES_IDS.length}
-              </span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenInventory}
+                aria-label="Open Ranch Inventory"
+                className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+              >
+                <Backpack className="h-4 w-4 shrink-0" />
+                <span>Inventory</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenCodex}
+                aria-label="Open Creature Codex"
+                className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-[#EFE7D6] border-2 border-[#271D19] text-xs font-extrabold text-[#271D19] hover:bg-[#E5DAC3] active:scale-95 transition-transform whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B942]"
+              >
+                <BookOpen className="h-4 w-4 shrink-0" />
+                <span>Codex</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {unlockedCodexCount}/{CREATURE_SPECIES_IDS.length}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Row 3A: Gated Rhea Regulatory Contact Prompt (when available & dialogue closed) */}

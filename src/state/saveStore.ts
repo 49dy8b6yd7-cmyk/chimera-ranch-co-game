@@ -21,6 +21,10 @@ import type {
   CropGrowthStage,
   CropId,
   EmergedCreature,
+  InventoryCreatureEntry,
+  InventoryMaterialEntry,
+  InventorySeedEntry,
+  InventorySnapshot,
   InventoryState,
   NarrativeProgress,
   NarrativeStage,
@@ -2264,4 +2268,107 @@ export function completeRheaContactInSave(
 ): ChimeraRanchSaveV7 | null {
   const result = completeRheaContactSafe(save);
   return result ? result.save : null;
+}
+
+function toSafeNonNegativeInt(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return 0;
+  }
+  return Math.floor(value);
+}
+
+export function formatMaterialDisplayName(materialId: string): string {
+  return materialId
+    .trim()
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
+export function getInventorySnapshot(save: ChimeraRanchSaveV7): InventorySnapshot {
+  const unlockedSet = new Set(save.progression?.unlockedCropIds ?? ['convergence_sprout']);
+  const starterGrantedSet = new Set(save.progression?.starterSeedGrantedCropIds ?? []);
+
+  const seeds: InventorySeedEntry[] = CROP_IDS.map((cropId) => {
+    const cropDef = getCropDefinition(cropId);
+    const quantity = toSafeNonNegativeInt(save.inventory?.seeds?.[cropId]);
+    return {
+      cropId,
+      name: cropDef.name,
+      seedLabel: cropDef.seedLabel,
+      quantity,
+      unlocked: unlockedSet.has(cropId),
+      unlockRequirementCollections: cropDef.unlockRequirementCollections,
+      starterSeedGranted: starterGrantedSet.has(cropId),
+      palettePrimary: cropDef.presentation.palettePrimary,
+      paletteAccent: cropDef.presentation.paletteAccent,
+    };
+  });
+
+  const totalSeedCount = seeds.reduce((sum, entry) => sum + entry.quantity, 0);
+
+  const materials: InventoryMaterialEntry[] = Object.entries(save.inventory?.materials ?? {})
+    .map(([materialId, rawQuantity]) => ({
+      materialId: materialId.trim(),
+      name: formatMaterialDisplayName(materialId),
+      quantity: toSafeNonNegativeInt(rawQuantity),
+    }))
+    .filter((entry) => entry.materialId.length > 0 && entry.quantity > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const totalMaterialCount = materials.reduce((sum, entry) => sum + entry.quantity, 0);
+
+  const plotLabelMap = new Map<string, string>(
+    (save.plots ?? []).map((plot) => [plot.id, plot.label])
+  );
+  const seenInstanceIds = new Set<string>();
+  const creatures: InventoryCreatureEntry[] = [];
+
+  for (const owned of save.ownedCreatures ?? []) {
+    if (!owned || typeof owned.instanceId !== 'string' || !owned.instanceId.trim()) {
+      continue;
+    }
+    if (seenInstanceIds.has(owned.instanceId)) {
+      continue;
+    }
+    const canonicalSpeciesId = normalizeCreatureSpeciesId(owned.speciesId);
+    if (!canonicalSpeciesId) {
+      continue;
+    }
+    seenInstanceIds.add(owned.instanceId);
+    const speciesDef = CREATURE_SPECIES_REGISTRY[canonicalSpeciesId];
+    creatures.push({
+      instanceId: owned.instanceId,
+      speciesId: canonicalSpeciesId,
+      name: owned.name?.trim() || speciesDef.name,
+      speciesName: speciesDef.name,
+      description: speciesDef.description,
+      sourcePlotId: owned.sourcePlotId,
+      sourcePlotLabel: plotLabelMap.get(owned.sourcePlotId) ?? owned.sourcePlotId,
+      collectedAt: owned.collectedAt,
+      assignedStationId: owned.assignedStationId ?? null,
+    });
+  }
+
+  const authoritativeBalance = toSafeNonNegativeInt(save.ranchResourceBalance);
+  const inventoryBalance = toSafeNonNegativeInt(save.inventory?.ranchResource);
+  const isSynchronized =
+    Number.isInteger(save.ranchResourceBalance) &&
+    save.ranchResourceBalance >= 0 &&
+    save.ranchResourceBalance === save.inventory?.ranchResource;
+
+  return {
+    seeds,
+    totalSeedCount,
+    materials,
+    totalMaterialCount,
+    creatures,
+    totalOwnedCreatures: creatures.length,
+    resources: {
+      name: RANCH_RESOURCE_NAME,
+      balance: isSynchronized ? authoritativeBalance : Math.max(0, Math.min(authoritativeBalance, inventoryBalance) || authoritativeBalance),
+      isSynchronized,
+    },
+  };
 }

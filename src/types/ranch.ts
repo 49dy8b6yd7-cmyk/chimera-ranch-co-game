@@ -226,3 +226,49 @@ export interface AtomicHarvestResult {
     | 'invalid_crop_or_creature'
     | 'persistence_failed';
 }
+
+export interface InventorySeedEntry {
+  cropId: CropId;
+  name: string;
+  seedLabel: string;
+  quantity: number;
+  unlocked: boolean;
+  unlockRequirementCollections: number;
+  starterSeedGranted: boolean;
+  palettePrimary: string;
+  paletteAccent: string;
+}
+
+export interface InventoryMaterialEntry {
+  materialId: string;
+  name: string;
+  quantity: number;
+}
+
+export interface InventoryCreatureEntry {
+  instanceId: string;
+  speciesId: CreatureSpeciesId;
+  name: string;
+  speciesName: string;
+  description: string;
+  sourcePlotId: string;
+  sourcePlotLabel: string;
+  collectedAt: string;
+  assignedStationId: string | null;
+}
+
+export interface InventoryResourceSummary {
+  name: string;
+  balance: number;
+  isSynchronized: boolean;
+}
+
+export interface InventorySnapshot {
+  seeds: InventorySeedEntry[];
+  totalSeedCount: number;
+  materials: InventoryMaterialEntry[];
+  totalMaterialCount: number;
+  creatures: InventoryCreatureEntry[];
+  totalOwnedCreatures: number;
+  resources: InventoryResourceSummary;
+}
