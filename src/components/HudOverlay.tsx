@@ -27,7 +27,7 @@ import {
   NEXT_OBJECTIVE_DESCRIPTION,
   NEXT_OBJECTIVE_TITLE,
   RANCH_RESOURCE_NAME,
-} from '../state/saveStore';
+} from '../state/saveV8Store';
 import { useOnlineStatus, usePWAInstall } from '../offline/useOfflineAndInstall';
 
 export interface CollectionNotice {

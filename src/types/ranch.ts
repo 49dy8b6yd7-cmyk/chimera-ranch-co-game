@@ -246,7 +246,7 @@ export interface ChimeraRanchSaveV8 {
   updatedAt: string;
 }
 
-export type ChimeraRanchSave = ChimeraRanchSaveV7;
+export type ChimeraRanchSave = ChimeraRanchSaveV8;
 
 export type SaveLoadStatus =
   | 'fresh'
@@ -303,10 +303,43 @@ export interface PlotMutationResult {
     | 'persistence_failed';
 }
 
+export interface PlotMutationResultV8 {
+  ok: boolean;
+  nextSave: ChimeraRanchSaveV8;
+  persisted: boolean;
+  warning: string | null;
+  errorReason?:
+    | 'plot_not_found'
+    | 'invalid_plot_state'
+    | 'invalid_crop'
+    | 'crop_locked'
+    | 'insufficient_seeds'
+    | 'persistence_failed';
+}
+
 export interface AtomicHarvestResult {
   ok: boolean;
   nextSave: ChimeraRanchSaveV7;
   ownedCreature: OwnedCreatureRecord | null;
+  returnedSeedCropId: CropId | null;
+  returnedSeedAmount: number;
+  grantedStarterSeedCropIds: CropId[];
+  newlyUnlockedSpecies: boolean;
+  newlyUnlockedCropIds: CropId[];
+  rewardAmount: number;
+  persisted: boolean;
+  warning: string | null;
+  errorReason?:
+    | 'plot_not_found'
+    | 'plot_not_ready'
+    | 'invalid_crop_or_creature'
+    | 'persistence_failed';
+}
+
+export interface AtomicHarvestResultV8 {
+  ok: boolean;
+  nextSave: ChimeraRanchSaveV8;
+  ownedCreature: OwnedCreatureRecordV8 | null;
   returnedSeedCropId: CropId | null;
   returnedSeedAmount: number;
   grantedStarterSeedCropIds: CropId[];
@@ -352,6 +385,24 @@ export interface InventoryCreatureEntry {
   assignedStationId: string | null;
 }
 
+export interface InventoryCreatureEntryV8 {
+  instanceId: string;
+  speciesId: CreatureSpeciesId;
+  name: string;
+  speciesName: string;
+  description: string;
+  sourcePlotId: string;
+  sourcePlotLabel: string;
+  collectedAt: string;
+  assignedStationId: WorkStationId | null;
+  nativeAffinity: WorkStationId;
+  nativeAffinityName: string;
+  isAffinityMatch: boolean;
+  careCount: number;
+  careReady: boolean;
+  workCycleCounter: number;
+}
+
 export interface InventoryResourceSummary {
   name: string;
   balance: number;
@@ -368,6 +419,35 @@ export interface InventorySnapshot {
   resources: InventoryResourceSummary;
 }
 
+export interface InventorySnapshotV8 {
+  seeds: InventorySeedEntry[];
+  totalSeedCount: number;
+  materials: InventoryMaterialEntry[];
+  totalMaterialCount: number;
+  creatures: InventoryCreatureEntryV8[];
+  totalOwnedCreatures: number;
+  resources: InventoryResourceSummary;
+}
+
+export interface WorkStationStatusEntry {
+  stationId: WorkStationId;
+  name: string;
+  description: string;
+  materialId: MaterialId;
+  materialName: string;
+  nativeAffinity: WorkStationId;
+  unlockRequirementCollections: number;
+  currentCollections: number;
+  unlocked: boolean;
+  occupied: boolean;
+  worker: InventoryCreatureEntryV8 | null;
+  assignment: StableAssignmentRecordV8 | null;
+  isAffinityMatch: boolean;
+  palettePrimary: string;
+  paletteAccent: string;
+  iconKey: string;
+}
+
 export interface StableSnapshot {
   creatures: InventoryCreatureEntry[];
   assignedCreatures: InventoryCreatureEntry[];
@@ -378,4 +458,40 @@ export interface StableSnapshot {
   canonicalStationId: string;
   canonicalStationLabel: string;
   capacityLimit: null;
+}
+
+export interface StableSnapshotV8 {
+  stations: WorkStationStatusEntry[];
+  unlockedStationCount: number;
+  totalStationCount: number;
+  creatures: InventoryCreatureEntryV8[];
+  assignedCreatures: InventoryCreatureEntryV8[];
+  unassignedCreatures: InventoryCreatureEntryV8[];
+  totalOwnedCount: number;
+  assignedCount: number;
+  unassignedCount: number;
+  maxActiveStations: number;
+  capacityLimit: null;
+}
+
+export type StationAssignmentErrorReason =
+  | 'invalid_station'
+  | 'station_locked'
+  | 'creature_not_found'
+  | 'creature_already_assigned'
+  | 'creature_not_assigned'
+  | 'station_occupied'
+  | 'no_op_same_station'
+  | 'persistence_failed';
+
+export interface StationAssignmentResult {
+  ok: boolean;
+  nextSave: ChimeraRanchSaveV8;
+  persisted: boolean;
+  warning: string | null;
+  errorReason?: StationAssignmentErrorReason;
+  assignedCreatureInstanceId?: string;
+  targetStationId?: WorkStationId;
+  previousStationId?: WorkStationId | null;
+  displacedCreatureInstanceId?: string | null;
 }

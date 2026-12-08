@@ -2,31 +2,53 @@ import {
   CREATURE_SPECIES_IDS,
   CREATURE_SPECIES_REGISTRY,
   isCreatureSpeciesId,
+  normalizeCreatureSpeciesId,
 } from '../data/creatures';
 import {
   CROP_IDS,
   computeUnlockedCropIds,
+  getCropDefinition,
   isCropId,
 } from '../data/crops';
-import { formatCanonicalMaterialName } from '../data/materials';
 import {
+  MATERIAL_REGISTRY,
+  formatCanonicalMaterialName,
+} from '../data/materials';
+import {
+  WORK_STATION_IDS,
   WORK_STATION_REGISTRY,
   isWorkStationId,
+  isWorkStationUnlockedAtCollections,
 } from '../data/stations';
 import type {
+  AtomicHarvestResultV8,
   ChimeraRanchSaveV7,
   ChimeraRanchSaveV8,
+  CollectedCreatureRecord,
   CreatureBondLevel,
   CreatureSpeciesId,
+  CropGrowthStage,
   CropId,
+  InventoryCreatureEntryV8,
+  InventoryMaterialEntry,
+  InventorySeedEntry,
+  InventorySnapshotV8,
+  NarrativeStage,
+  NarrativeStatus,
   OwnedCreatureRecordV8,
   PersistSaveResultV8,
+  PlotMutationResultV8,
   SaveLoadReportV8,
   StableAssignmentRecordV8,
+  StableSnapshotV8,
+  StationAssignmentResult,
   WorkStationId,
+  WorkStationStatusEntry,
 } from '../types/ranch';
 import {
   CANONICAL_STABLE_STATION_ID,
+  COLLECTION_REWARD_AMOUNT,
+  FIRST_CREATURE_TEMP_NAME,
   INITIAL_PLOT_TEMPLATES,
   LEGACY_SAVE_BACKUP_KEY_V5,
   LEGACY_SAVE_BACKUP_KEY_V6,
@@ -36,9 +58,14 @@ import {
   LEGACY_SAVE_STORAGE_KEY_V4,
   LEGACY_SAVE_STORAGE_KEY_V5,
   LEGACY_SAVE_STORAGE_KEY_V6,
+  NEXT_OBJECTIVE_DESCRIPTION,
+  NEXT_OBJECTIVE_TITLE,
+  RANCH_RESOURCE_NAME,
   SAVE_BACKUP_KEY_V7,
   SAVE_STORAGE_KEY_V7,
+  STARTER_CROP_NAME,
   createDefaultCodex,
+  createDefaultEmergedCreature,
   createDefaultInventory,
   createDefaultNarrative,
   createDefaultProgression,
@@ -46,6 +73,15 @@ import {
   parseAndMigrateSave,
   validateSaveCandidate,
 } from './saveStore';
+
+export {
+  COLLECTION_REWARD_AMOUNT,
+  FIRST_CREATURE_TEMP_NAME,
+  NEXT_OBJECTIVE_DESCRIPTION,
+  NEXT_OBJECTIVE_TITLE,
+  RANCH_RESOURCE_NAME,
+  STARTER_CROP_NAME,
+};
 
 /**
  * Local Save Schema v8 Foundation (Post-v1.1.0 Phase 3 — M1):
@@ -1044,4 +1080,1147 @@ export function resetV8GameSaveSafe(): PersistSaveResultV8 {
   }
   const fresh = createDefaultV8Save();
   return persistV8SaveSafe(fresh);
+}
+
+export function loadV8GameSave(): ChimeraRanchSaveV8 {
+  return loadV8SaveWithReport().save;
+}
+
+export function persistV8GameSave(save: ChimeraRanchSaveV8): ChimeraRanchSaveV8 {
+  return persistV8SaveSafe(save).save;
+}
+
+export interface V8PlotActionOptions {
+  allowInMemoryFallback?: boolean;
+}
+
+export function preparePlotInV8Save(
+  save: ChimeraRanchSaveV8,
+  plotId: string,
+  options: V8PlotActionOptions = {}
+): PlotMutationResultV8 {
+  const target = save.plots.find((plot) => plot.id === plotId);
+  if (!target) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'plot_not_found',
+    };
+  }
+  if (target.status !== 'empty') {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_plot_state',
+    };
+  }
+
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    plots: save.plots.map((plot) =>
+      plot.id === plotId
+        ? { ...plot, status: 'prepared', crop: null, creature: null }
+        : plot
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: persistResult.warning,
+      errorReason: 'persistence_failed',
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+  };
+}
+
+export function plantCropInV8Save(
+  save: ChimeraRanchSaveV8,
+  plotId: string,
+  cropId: CropId,
+  options: V8PlotActionOptions = {}
+): PlotMutationResultV8 {
+  const target = save.plots.find((plot) => plot.id === plotId);
+  if (!target) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'plot_not_found',
+    };
+  }
+  if (target.status !== 'prepared') {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_plot_state',
+    };
+  }
+  if (!isCropId(cropId)) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_crop',
+    };
+  }
+  if (!save.progression.unlockedCropIds.includes(cropId)) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'crop_locked',
+    };
+  }
+  const availableSeeds = save.inventory.seeds[cropId] ?? 0;
+  if (availableSeeds < 1) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'insufficient_seeds',
+    };
+  }
+
+  const cropDef = getCropDefinition(cropId);
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    inventory: {
+      ...save.inventory,
+      seeds: {
+        ...save.inventory.seeds,
+        [cropId]: availableSeeds - 1,
+      },
+    },
+    plots: save.plots.map((plot) =>
+      plot.id === plotId
+        ? {
+            ...plot,
+            status: 'planted',
+            crop: {
+              cropId,
+              name: cropDef.name,
+              stage: 1,
+            },
+            creature: null,
+          }
+        : plot
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: persistResult.warning,
+      errorReason: 'persistence_failed',
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+  };
+}
+
+export function advancePlotGrowthInV8Save(
+  save: ChimeraRanchSaveV8,
+  plotId: string,
+  options: V8PlotActionOptions = {}
+): PlotMutationResultV8 {
+  const target = save.plots.find((plot) => plot.id === plotId);
+  if (!target) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'plot_not_found',
+    };
+  }
+  if (
+    !target.crop ||
+    (target.status !== 'planted' && target.status !== 'growing') ||
+    target.crop.stage >= 3
+  ) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_plot_state',
+    };
+  }
+
+  const nextStage: CropGrowthStage = target.crop.stage === 1 ? 2 : 3;
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    plots: save.plots.map((plot) =>
+      plot.id === plotId && plot.crop
+        ? {
+            ...plot,
+            status: 'growing',
+            crop: {
+              ...plot.crop,
+              stage: nextStage,
+            },
+          }
+        : plot
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: persistResult.warning,
+      errorReason: 'persistence_failed',
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+  };
+}
+
+export function triggerPlotEmergenceInV8Save(
+  save: ChimeraRanchSaveV8,
+  plotId: string,
+  options: V8PlotActionOptions = {}
+): PlotMutationResultV8 {
+  const target = save.plots.find((plot) => plot.id === plotId);
+  if (!target) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'plot_not_found',
+    };
+  }
+  if (target.status !== 'growing' || !target.crop || target.crop.stage !== 3) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_plot_state',
+    };
+  }
+  if (!isCropId(target.crop.cropId)) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: null,
+      errorReason: 'invalid_crop',
+    };
+  }
+
+  const cropDef = getCropDefinition(target.crop.cropId);
+  const emergedCreature = createDefaultEmergedCreature(cropDef.creatureSpeciesId);
+
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    plots: save.plots.map((plot) =>
+      plot.id === plotId
+        ? {
+            ...plot,
+            status: 'emerged',
+            crop: null,
+            creature: emergedCreature,
+          }
+        : plot
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return {
+      ok: false,
+      nextSave: save,
+      persisted: false,
+      warning: persistResult.warning,
+      errorReason: 'persistence_failed',
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+  };
+}
+
+export interface AtomicHarvestOptionsV8 {
+  allowInMemoryFallback?: boolean;
+  nowIso?: string;
+}
+
+function generateUniqueCreatureInstanceIdV8(
+  existingOwned: OwnedCreatureRecordV8[],
+  plotId: string
+): string {
+  const existing = new Set(existingOwned.map((o) => o.instanceId));
+  let seq = existingOwned.length + 1;
+  let candidate = `${plotId}-creature-${Date.now()}-${seq}`;
+  while (existing.has(candidate)) {
+    seq += 1;
+    candidate = `${plotId}-creature-${Date.now()}-${seq}`;
+  }
+  return candidate;
+}
+
+/**
+ * Atomic v8 harvest & creature collection transaction.
+ * Creates an OwnedCreatureRecordV8 initialized with careCount=0, careReady=true, workCycleCounter=0,
+ * assignedStationId=null. In M2, harvesting does NOT trigger M3/M4 care or work-cycle side effects.
+ */
+export function executeAtomicHarvestTransactionV8(
+  save: ChimeraRanchSaveV8,
+  plotId: string,
+  options: AtomicHarvestOptionsV8 = {}
+): AtomicHarvestResultV8 {
+  const fail = (
+    errorReason: AtomicHarvestResultV8['errorReason'],
+    warning: string | null = null
+  ): AtomicHarvestResultV8 => ({
+    ok: false,
+    nextSave: save,
+    ownedCreature: null,
+    returnedSeedCropId: null,
+    returnedSeedAmount: 0,
+    grantedStarterSeedCropIds: [],
+    newlyUnlockedSpecies: false,
+    newlyUnlockedCropIds: [],
+    rewardAmount: 0,
+    persisted: false,
+    warning,
+    errorReason,
+  });
+
+  const target = save.plots.find((plot) => plot.id === plotId);
+  if (!target) {
+    return fail('plot_not_found');
+  }
+
+  let resolvedSpeciesId: CreatureSpeciesId | null = null;
+  let creatureDisplayName: string | null = null;
+
+  if (
+    target.status === 'emerged' &&
+    target.creature !== null &&
+    target.creature.collected === false
+  ) {
+    resolvedSpeciesId = normalizeCreatureSpeciesId(target.creature.creatureId);
+    creatureDisplayName = target.creature.name;
+  } else if (
+    target.status === 'growing' &&
+    target.crop !== null &&
+    target.crop.stage === 3 &&
+    isCropId(target.crop.cropId)
+  ) {
+    const matureCropDef = getCropDefinition(target.crop.cropId);
+    resolvedSpeciesId = matureCropDef.creatureSpeciesId;
+    const speciesDef = CREATURE_SPECIES_REGISTRY[resolvedSpeciesId];
+    creatureDisplayName =
+      resolvedSpeciesId === 'convergence_creature'
+        ? FIRST_CREATURE_TEMP_NAME
+        : speciesDef.name;
+  } else {
+    return fail('plot_not_ready');
+  }
+
+  if (!resolvedSpeciesId) {
+    return fail('invalid_crop_or_creature');
+  }
+
+  const speciesDef = CREATURE_SPECIES_REGISTRY[resolvedSpeciesId];
+  const cropDef = getCropDefinition(speciesDef.sourceCropId);
+  if (cropDef.creatureSpeciesId !== speciesDef.id) {
+    return fail('invalid_crop_or_creature');
+  }
+
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const instanceId = generateUniqueCreatureInstanceIdV8(save.ownedCreatures, plotId);
+  const finalName = creatureDisplayName || speciesDef.name;
+
+  const ownedCreature: OwnedCreatureRecordV8 = {
+    instanceId,
+    speciesId: speciesDef.id,
+    name: finalName,
+    sourcePlotId: plotId,
+    collectedAt: nowIso,
+    assignedStationId: null,
+    careCount: 0,
+    careReady: true,
+    workCycleCounter: 0,
+  };
+
+  const legacyRecord: CollectedCreatureRecord = {
+    recordId: instanceId,
+    creatureId: speciesDef.id,
+    name: finalName,
+    sourcePlotId: plotId,
+    rewardAmount: COLLECTION_REWARD_AMOUNT,
+    collectedAt: nowIso,
+  };
+
+  const prevCodexEntry = save.codex[speciesDef.id];
+  const newlyUnlockedSpecies = !prevCodexEntry.unlocked;
+
+  const nextLifetimeCollections = save.progression.lifetimeSuccessfulCollections + 1;
+  const previousUnlockedSet = new Set(save.progression.unlockedCropIds);
+  const nextUnlockedCropIds = computeUnlockedCropIds(nextLifetimeCollections);
+  const newlyUnlockedCropIds = nextUnlockedCropIds.filter(
+    (id) => !previousUnlockedSet.has(id)
+  );
+
+  const returnedSeedCropId = cropDef.id;
+  const returnedSeedAmount = 1;
+  const nextSeeds: Record<CropId, number> = {
+    ...save.inventory.seeds,
+    [returnedSeedCropId]: (save.inventory.seeds[returnedSeedCropId] ?? 0) + returnedSeedAmount,
+  };
+
+  const grantedStarterSet = new Set<CropId>(save.progression.starterSeedGrantedCropIds);
+  const grantedStarterSeedCropIds: CropId[] = [];
+  for (const unlockedId of nextUnlockedCropIds) {
+    if (!grantedStarterSet.has(unlockedId)) {
+      grantedStarterSet.add(unlockedId);
+      nextSeeds[unlockedId] = (nextSeeds[unlockedId] ?? 0) + 1;
+      grantedStarterSeedCropIds.push(unlockedId);
+    }
+  }
+
+  const nextBalance = save.ranchResourceBalance + COLLECTION_REWARD_AMOUNT;
+
+  const candidate: ChimeraRanchSaveV8 = {
+    ...save,
+    ranchResourceBalance: nextBalance,
+    inventory: {
+      ...save.inventory,
+      seeds: nextSeeds,
+      ranchResource: nextBalance,
+    },
+    collectedCreatures: [...save.collectedCreatures, legacyRecord],
+    ownedCreatures: [...save.ownedCreatures, ownedCreature],
+    codex: {
+      ...save.codex,
+      [speciesDef.id]: {
+        ...prevCodexEntry,
+        unlocked: true,
+        timesCollected: prevCodexEntry.timesCollected + 1,
+        firstCollectedAt: prevCodexEntry.firstCollectedAt ?? nowIso,
+        lastCollectedAt: nowIso,
+      },
+    },
+    progression: {
+      lifetimeSuccessfulCollections: nextLifetimeCollections,
+      unlockedCropIds: nextUnlockedCropIds,
+      starterSeedGrantedCropIds: CROP_IDS.filter((id) => grantedStarterSet.has(id)),
+    },
+    plots: save.plots.map((plot) =>
+      plot.id === plotId
+        ? {
+            ...plot,
+            status: 'empty',
+            crop: null,
+            creature: null,
+          }
+        : plot
+    ),
+  };
+
+  const persistResult = persistV8SaveSafe(candidate);
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return fail('persistence_failed', persistResult.warning);
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    ownedCreature,
+    returnedSeedCropId,
+    returnedSeedAmount,
+    grantedStarterSeedCropIds,
+    newlyUnlockedSpecies,
+    newlyUnlockedCropIds,
+    rewardAmount: COLLECTION_REWARD_AMOUNT,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+  };
+}
+
+export interface CollectCreatureResultV8 {
+  nextSave: ChimeraRanchSaveV8;
+  creatureName: string;
+  rewardAmount: number;
+  returnedSeedCropId: CropId;
+  returnedSeedAmount: number;
+  grantedStarterSeedCropIds: CropId[];
+  persisted: boolean;
+  warning: string | null;
+}
+
+export function collectCreatureFromV8Save(
+  save: ChimeraRanchSaveV8,
+  plotId: string
+): CollectCreatureResultV8 | null {
+  const result = executeAtomicHarvestTransactionV8(save, plotId, {
+    allowInMemoryFallback: true,
+  });
+  if (!result.ok || !result.ownedCreature || !result.returnedSeedCropId) {
+    return null;
+  }
+
+  return {
+    nextSave: result.nextSave,
+    creatureName: result.ownedCreature.name,
+    rewardAmount: result.rewardAmount,
+    returnedSeedCropId: result.returnedSeedCropId,
+    returnedSeedAmount: result.returnedSeedAmount,
+    grantedStarterSeedCropIds: result.grantedStarterSeedCropIds,
+    persisted: result.persisted,
+    warning: result.warning,
+  };
+}
+
+export function adjustSeedCountInV8Save(
+  save: ChimeraRanchSaveV8,
+  cropId: CropId,
+  delta: number
+): PersistSaveResultV8 | null {
+  if (!isCropId(cropId) || !Number.isInteger(delta)) {
+    return null;
+  }
+  const current = save.inventory.seeds[cropId] ?? 0;
+  const next = current + delta;
+  if (next < 0) {
+    return null;
+  }
+  return persistV8SaveSafe({
+    ...save,
+    inventory: {
+      ...save.inventory,
+      seeds: {
+        ...save.inventory.seeds,
+        [cropId]: next,
+      },
+    },
+  });
+}
+
+export function adjustMaterialCountInV8Save(
+  save: ChimeraRanchSaveV8,
+  materialId: string,
+  delta: number
+): PersistSaveResultV8 | null {
+  const trimmed = materialId.trim();
+  if (!trimmed || !Number.isInteger(delta)) {
+    return null;
+  }
+  const current = save.inventory.materials[trimmed] ?? 0;
+  const next = current + delta;
+  if (next < 0) {
+    return null;
+  }
+  const nextMaterials = { ...save.inventory.materials };
+  if (next === 0) {
+    delete nextMaterials[trimmed];
+  } else {
+    nextMaterials[trimmed] = next;
+  }
+  return persistV8SaveSafe({
+    ...save,
+    inventory: {
+      ...save.inventory,
+      materials: nextMaterials,
+    },
+  });
+}
+
+export function getNarrativeStatusV8(save: ChimeraRanchSaveV8): NarrativeStatus {
+  const firstCreatureCollected =
+    save.progression.lifetimeSuccessfulCollections > 0 ||
+    save.collectedCreatures.length > 0 ||
+    save.ownedCreatures.length > 0 ||
+    save.codex.convergence_creature.timesCollected > 0;
+  const marnieGuidanceCompleted = save.narrative.marnieGuidanceCompleted;
+  const openingGuidancePending = !marnieGuidanceCompleted;
+  const rheaContactCompleted =
+    save.narrative.rheaContactCompleted && firstCreatureCollected;
+  const rheaContactAvailable =
+    marnieGuidanceCompleted && firstCreatureCollected && !rheaContactCompleted;
+  const nextObjectiveDisplayed = rheaContactCompleted;
+
+  let stage: NarrativeStage = 'opening_guidance_pending';
+  if (nextObjectiveDisplayed) {
+    stage = 'next_objective_active';
+  } else if (rheaContactAvailable) {
+    stage = 'rhea_contact_available';
+  } else if (firstCreatureCollected) {
+    stage = 'first_creature_collected';
+  } else if (marnieGuidanceCompleted) {
+    stage = 'marnie_guidance_completed';
+  }
+
+  return {
+    openingGuidancePending,
+    marnieGuidanceCompleted,
+    firstCreatureCollected,
+    rheaContactAvailable,
+    rheaContactCompleted,
+    nextObjectiveDisplayed,
+    stage,
+  };
+}
+
+export function completeMarnieGuidanceV8Safe(
+  save: ChimeraRanchSaveV8
+): PersistSaveResultV8 {
+  if (save.narrative.marnieGuidanceCompleted) {
+    return { ok: true, save, warning: null };
+  }
+  return persistV8SaveSafe({
+    ...save,
+    narrative: {
+      ...save.narrative,
+      marnieGuidanceCompleted: true,
+    },
+  });
+}
+
+export function completeRheaContactV8Safe(
+  save: ChimeraRanchSaveV8
+): PersistSaveResultV8 | null {
+  const status = getNarrativeStatusV8(save);
+  if (!status.firstCreatureCollected || !status.marnieGuidanceCompleted) {
+    return null;
+  }
+  if (status.rheaContactCompleted) {
+    return { ok: true, save, warning: null };
+  }
+  return persistV8SaveSafe({
+    ...save,
+    narrative: {
+      marnieGuidanceCompleted: true,
+      rheaContactCompleted: true,
+    },
+  });
+}
+
+// =========================================================================
+// WORK STATIONS: UNLOCKS, ASSIGNMENTS, SWITCHING, UNASSIGNMENT (PHASE 3 M2)
+// =========================================================================
+
+export interface StationAssignmentOptions {
+  allowInMemoryFallback?: boolean;
+  nowIso?: string;
+}
+
+export interface StationSwitchOptions extends StationAssignmentOptions {
+  allowReplaceOccupied?: boolean;
+}
+
+export function isWorkStationUnlockedInSave(
+  save: ChimeraRanchSaveV8,
+  stationId: WorkStationId
+): boolean {
+  if (!isWorkStationId(stationId)) {
+    return false;
+  }
+  return isWorkStationUnlockedAtCollections(
+    stationId,
+    save.progression.lifetimeSuccessfulCollections
+  );
+}
+
+function generateUniqueStationAssignmentId(
+  existingAssignments: StableAssignmentRecordV8[],
+  creatureInstanceId: string,
+  saveSequence: number
+): string {
+  const existingIds = new Set(existingAssignments.map((entry) => entry.assignmentId));
+  let seq = existingAssignments.length + 1;
+  let candidate = `assign-${creatureInstanceId}-${Date.now()}-${saveSequence}-${seq}`;
+  while (existingIds.has(candidate)) {
+    seq += 1;
+    candidate = `assign-${creatureInstanceId}-${Date.now()}-${saveSequence}-${seq}`;
+  }
+  return candidate;
+}
+
+/**
+ * Assigns an unassigned owned creature to an available, unlocked Work Station.
+ * - Rejects invalid or locked stations.
+ * - Rejects unowned creatures.
+ * - Rejects already-assigned creatures (use switchCreatureWorkStation explicitly to relocate).
+ * - Rejects already-occupied stations (never silently displaces an existing worker).
+ * - Permits any owned species at any unlocked station regardless of native affinity.
+ */
+export function assignCreatureToWorkStation(
+  save: ChimeraRanchSaveV8,
+  creatureInstanceId: string,
+  stationId: WorkStationId,
+  options: StationAssignmentOptions = {}
+): StationAssignmentResult {
+  const fail = (
+    errorReason: StationAssignmentResult['errorReason'],
+    warning: string | null = null
+  ): StationAssignmentResult => ({
+    ok: false,
+    nextSave: save,
+    persisted: false,
+    warning,
+    errorReason,
+  });
+
+  if (!isWorkStationId(stationId)) {
+    return fail('invalid_station');
+  }
+  if (!isWorkStationUnlockedInSave(save, stationId)) {
+    return fail('station_locked');
+  }
+
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned) {
+    return fail('creature_not_found');
+  }
+
+  if (
+    targetOwned.assignedStationId !== null ||
+    save.stableAssignments.some((a) => a.creatureInstanceId === creatureInstanceId)
+  ) {
+    return fail('creature_already_assigned');
+  }
+
+  const stationOccupied =
+    save.ownedCreatures.some((creature) => creature.assignedStationId === stationId) ||
+    save.stableAssignments.some((assignment) => assignment.stationId === stationId);
+  if (stationOccupied) {
+    return fail('station_occupied');
+  }
+
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const assignmentId = generateUniqueStationAssignmentId(
+    save.stableAssignments,
+    creatureInstanceId,
+    save.saveSequence
+  );
+
+  const assignment: StableAssignmentRecordV8 = {
+    assignmentId,
+    creatureInstanceId,
+    stationId,
+    assignedAt: nowIso,
+  };
+
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    ownedCreatures: save.ownedCreatures.map((creature) =>
+      creature.instanceId === creatureInstanceId
+        ? { ...creature, assignedStationId: stationId }
+        : creature
+    ),
+    stableAssignments: [...save.stableAssignments, assignment],
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return fail('persistence_failed', persistResult.warning);
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+    assignedCreatureInstanceId: creatureInstanceId,
+    targetStationId: stationId,
+    previousStationId: null,
+    displacedCreatureInstanceId: null,
+  };
+}
+
+/**
+ * Unassigns an owned creature from its active Work Station cleanly without altering
+ * ownership, lifetime collections, Codex records, care counters, or station unlocks.
+ */
+export function unassignCreatureFromWorkStation(
+  save: ChimeraRanchSaveV8,
+  creatureInstanceId: string,
+  options: StationAssignmentOptions = {}
+): StationAssignmentResult {
+  const fail = (
+    errorReason: StationAssignmentResult['errorReason'],
+    warning: string | null = null
+  ): StationAssignmentResult => ({
+    ok: false,
+    nextSave: save,
+    persisted: false,
+    warning,
+    errorReason,
+  });
+
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned) {
+    return fail('creature_not_found');
+  }
+  if (targetOwned.assignedStationId === null) {
+    return fail('creature_not_assigned');
+  }
+
+  const previousStationId = targetOwned.assignedStationId;
+
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    ownedCreatures: save.ownedCreatures.map((creature) =>
+      creature.instanceId === creatureInstanceId
+        ? { ...creature, assignedStationId: null }
+        : creature
+    ),
+    stableAssignments: save.stableAssignments.filter(
+      (assignment) => assignment.creatureInstanceId !== creatureInstanceId
+    ),
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return fail('persistence_failed', persistResult.warning);
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+    assignedCreatureInstanceId: creatureInstanceId,
+    previousStationId,
+    displacedCreatureInstanceId: null,
+  };
+}
+
+/**
+ * Atomically switches or reassigns an owned creature to an unlocked target Work Station.
+ * - Moves a creature from Station A -> Station B atomically in one save transaction.
+ * - Rejects moving onto an occupied station unless options.allowReplaceOccupied === true,
+ *   in which case the prior worker at targetStationId is cleanly unassigned in the exact same
+ *   atomic transaction (and fully rolled back if persistence fails).
+ */
+export function switchCreatureWorkStation(
+  save: ChimeraRanchSaveV8,
+  creatureInstanceId: string,
+  targetStationId: WorkStationId,
+  options: StationSwitchOptions = {}
+): StationAssignmentResult {
+  const fail = (
+    errorReason: StationAssignmentResult['errorReason'],
+    warning: string | null = null
+  ): StationAssignmentResult => ({
+    ok: false,
+    nextSave: save,
+    persisted: false,
+    warning,
+    errorReason,
+  });
+
+  if (!isWorkStationId(targetStationId)) {
+    return fail('invalid_station');
+  }
+  if (!isWorkStationUnlockedInSave(save, targetStationId)) {
+    return fail('station_locked');
+  }
+
+  const targetOwned = save.ownedCreatures.find(
+    (creature) => creature.instanceId === creatureInstanceId
+  );
+  if (!targetOwned) {
+    return fail('creature_not_found');
+  }
+
+  const previousStationId = targetOwned.assignedStationId;
+  if (previousStationId === targetStationId) {
+    return fail('no_op_same_station');
+  }
+
+  const existingOccupant =
+    save.ownedCreatures.find(
+      (creature) =>
+        creature.assignedStationId === targetStationId &&
+        creature.instanceId !== creatureInstanceId
+    ) ?? null;
+
+  if (existingOccupant !== null && options.allowReplaceOccupied !== true) {
+    return fail('station_occupied');
+  }
+
+  const displacedId = existingOccupant ? existingOccupant.instanceId : null;
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const assignmentId = generateUniqueStationAssignmentId(
+    save.stableAssignments,
+    creatureInstanceId,
+    save.saveSequence
+  );
+
+  const nextOwnedCreatures: OwnedCreatureRecordV8[] = save.ownedCreatures.map(
+    (creature) => {
+      if (creature.instanceId === creatureInstanceId) {
+        return { ...creature, assignedStationId: targetStationId };
+      }
+      if (displacedId && creature.instanceId === displacedId) {
+        return { ...creature, assignedStationId: null };
+      }
+      return creature;
+    }
+  );
+
+  const filteredAssignments = save.stableAssignments.filter(
+    (assignment) =>
+      assignment.creatureInstanceId !== creatureInstanceId &&
+      assignment.stationId !== targetStationId &&
+      (!displacedId || assignment.creatureInstanceId !== displacedId)
+  );
+
+  const nextAssignments: StableAssignmentRecordV8[] = [
+    ...filteredAssignments,
+    {
+      assignmentId,
+      creatureInstanceId,
+      stationId: targetStationId,
+      assignedAt: nowIso,
+    },
+  ];
+
+  const persistResult = persistV8SaveSafe({
+    ...save,
+    ownedCreatures: nextOwnedCreatures,
+    stableAssignments: nextAssignments,
+  });
+
+  if (!persistResult.ok && !options.allowInMemoryFallback) {
+    return fail('persistence_failed', persistResult.warning);
+  }
+
+  return {
+    ok: true,
+    nextSave: persistResult.save,
+    persisted: persistResult.ok,
+    warning: persistResult.warning,
+    assignedCreatureInstanceId: creatureInstanceId,
+    targetStationId,
+    previousStationId,
+    displacedCreatureInstanceId: displacedId,
+  };
+}
+
+// =========================================================================
+// V8 INVENTORY, WORK STATIONS, AND STABLE SNAPSHOTS
+// =========================================================================
+
+function toSafeNonNegativeIntV8(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return 0;
+  }
+  return Math.floor(value);
+}
+
+export function getInventorySnapshotV8(save: ChimeraRanchSaveV8): InventorySnapshotV8 {
+  const unlockedSet = new Set(save.progression?.unlockedCropIds ?? ['convergence_sprout']);
+  const starterGrantedSet = new Set(save.progression?.starterSeedGrantedCropIds ?? []);
+
+  const seeds: InventorySeedEntry[] = CROP_IDS.map((cropId) => {
+    const cropDef = getCropDefinition(cropId);
+    const quantity = toSafeNonNegativeIntV8(save.inventory?.seeds?.[cropId]);
+    return {
+      cropId,
+      name: cropDef.name,
+      seedLabel: cropDef.seedLabel,
+      quantity,
+      unlocked: unlockedSet.has(cropId),
+      unlockRequirementCollections: cropDef.unlockRequirementCollections,
+      starterSeedGranted: starterGrantedSet.has(cropId),
+      palettePrimary: cropDef.presentation.palettePrimary,
+      paletteAccent: cropDef.presentation.paletteAccent,
+    };
+  });
+
+  const totalSeedCount = seeds.reduce((sum, entry) => sum + entry.quantity, 0);
+
+  const materials: InventoryMaterialEntry[] = Object.entries(save.inventory?.materials ?? {})
+    .map(([materialId, rawQuantity]) => ({
+      materialId: materialId.trim(),
+      name: formatMaterialDisplayNameV8(materialId),
+      quantity: toSafeNonNegativeIntV8(rawQuantity),
+    }))
+    .filter((entry) => entry.materialId.length > 0 && entry.quantity > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const totalMaterialCount = materials.reduce((sum, entry) => sum + entry.quantity, 0);
+
+  const plotLabelMap = new Map<string, string>(
+    (save.plots ?? []).map((plot) => [plot.id, plot.label])
+  );
+  const seenInstanceIds = new Set<string>();
+  const creatures: InventoryCreatureEntryV8[] = [];
+
+  for (const owned of save.ownedCreatures ?? []) {
+    if (!owned || typeof owned.instanceId !== 'string' || !owned.instanceId.trim()) {
+      continue;
+    }
+    if (seenInstanceIds.has(owned.instanceId)) {
+      continue;
+    }
+    const canonicalSpeciesId = normalizeCreatureSpeciesId(owned.speciesId);
+    if (!canonicalSpeciesId) {
+      continue;
+    }
+    seenInstanceIds.add(owned.instanceId);
+    const speciesDef = CREATURE_SPECIES_REGISTRY[canonicalSpeciesId];
+    const assignedStationId = isWorkStationId(owned.assignedStationId)
+      ? owned.assignedStationId
+      : null;
+    const nativeAffinity = speciesDef.stableAffinity;
+    const nativeAffinityName = WORK_STATION_REGISTRY[nativeAffinity].name;
+
+    creatures.push({
+      instanceId: owned.instanceId,
+      speciesId: canonicalSpeciesId,
+      name: owned.name?.trim() || speciesDef.name,
+      speciesName: speciesDef.name,
+      description: speciesDef.description,
+      sourcePlotId: owned.sourcePlotId,
+      sourcePlotLabel: plotLabelMap.get(owned.sourcePlotId) ?? owned.sourcePlotId,
+      collectedAt: owned.collectedAt,
+      assignedStationId,
+      nativeAffinity,
+      nativeAffinityName,
+      isAffinityMatch: assignedStationId !== null && assignedStationId === nativeAffinity,
+      careCount: toSafeNonNegativeIntV8(owned.careCount),
+      careReady: typeof owned.careReady === 'boolean' ? owned.careReady : true,
+      workCycleCounter: toSafeNonNegativeIntV8(owned.workCycleCounter),
+    });
+  }
+
+  const authoritativeBalance = toSafeNonNegativeIntV8(save.ranchResourceBalance);
+  const inventoryBalance = toSafeNonNegativeIntV8(save.inventory?.ranchResource);
+  const isSynchronized =
+    Number.isInteger(save.ranchResourceBalance) &&
+    save.ranchResourceBalance >= 0 &&
+    save.ranchResourceBalance === save.inventory?.ranchResource;
+
+  return {
+    seeds,
+    totalSeedCount,
+    materials,
+    totalMaterialCount,
+    creatures,
+    totalOwnedCreatures: creatures.length,
+    resources: {
+      name: RANCH_RESOURCE_NAME,
+      balance: isSynchronized
+        ? authoritativeBalance
+        : Math.max(0, Math.min(authoritativeBalance, inventoryBalance) || authoritativeBalance),
+      isSynchronized,
+    },
+  };
+}
+
+export function getWorkStationsSnapshot(
+  save: ChimeraRanchSaveV8,
+  creaturesOverride?: InventoryCreatureEntryV8[]
+): WorkStationStatusEntry[] {
+  const creatures = creaturesOverride ?? getInventorySnapshotV8(save).creatures;
+  const currentCollections = toSafeNonNegativeIntV8(
+    save.progression?.lifetimeSuccessfulCollections
+  );
+
+  const assignmentByStationId = new Map<WorkStationId, StableAssignmentRecordV8>();
+  for (const assignment of save.stableAssignments ?? []) {
+    if (isWorkStationId(assignment.stationId)) {
+      assignmentByStationId.set(assignment.stationId, assignment);
+    }
+  }
+
+  return WORK_STATION_IDS.map((stationId) => {
+    const station = WORK_STATION_REGISTRY[stationId];
+    const material = MATERIAL_REGISTRY[station.materialId];
+    const unlocked = isWorkStationUnlockedAtCollections(stationId, currentCollections);
+    const worker =
+      creatures.find((creature) => creature.assignedStationId === stationId) ?? null;
+    const assignment = assignmentByStationId.get(stationId) ?? null;
+
+    return {
+      stationId,
+      name: station.name,
+      description: station.description,
+      materialId: station.materialId,
+      materialName: material.name,
+      nativeAffinity: station.nativeAffinity,
+      unlockRequirementCollections: station.unlockRequirementCollections,
+      currentCollections,
+      unlocked,
+      occupied: worker !== null,
+      worker,
+      assignment,
+      isAffinityMatch: worker !== null && worker.nativeAffinity === station.nativeAffinity,
+      palettePrimary: station.presentation.palettePrimary,
+      paletteAccent: station.presentation.paletteAccent,
+      iconKey: station.presentation.iconKey,
+    };
+  });
+}
+
+export function getStableSnapshotV8(save: ChimeraRanchSaveV8): StableSnapshotV8 {
+  const inventorySnapshot = getInventorySnapshotV8(save);
+  const creatures = inventorySnapshot.creatures;
+  const stations = getWorkStationsSnapshot(save, creatures);
+  const assignedCreatures = creatures.filter(
+    (creature) => creature.assignedStationId !== null
+  );
+  const unassignedCreatures = creatures.filter(
+    (creature) => creature.assignedStationId === null
+  );
+  const unlockedStationCount = stations.filter((station) => station.unlocked).length;
+
+  return {
+    stations,
+    unlockedStationCount,
+    totalStationCount: WORK_STATION_IDS.length,
+    creatures,
+    assignedCreatures,
+    unassignedCreatures,
+    totalOwnedCount: creatures.length,
+    assignedCount: assignedCreatures.length,
+    unassignedCount: unassignedCreatures.length,
+    maxActiveStations: WORK_STATION_IDS.length,
+    capacityLimit: null,
+  };
 }

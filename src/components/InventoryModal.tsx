@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Backpack, Lock, PackageOpen, Sprout, X } from 'lucide-react';
-import type { ChimeraRanchSaveV7 } from '../types/ranch';
-import { formatStationDisplayName, getInventorySnapshot } from '../state/saveStore';
+import type { ChimeraRanchSaveV8 } from '../types/ranch';
+import { formatWorkStationDisplayName, getInventorySnapshotV8 } from '../state/saveV8Store';
 import { CreatureVisual } from './CreatureVisual';
 
 type InventoryCategoryFilter = 'all' | 'seeds' | 'materials' | 'creatures' | 'resources';
 
 interface InventoryModalProps {
   isOpen: boolean;
-  saveState: ChimeraRanchSaveV7;
+  saveState: ChimeraRanchSaveV8;
   onClose?: () => void;
 }
 
@@ -41,7 +41,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const snapshot = useMemo(() => getInventorySnapshot(saveState), [saveState]);
+  const snapshot = useMemo(() => getInventorySnapshotV8(saveState), [saveState]);
 
   if (!isOpen) {
     return null;
@@ -322,7 +322,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           <span aria-hidden="true"> · </span>
                           <span>
                             {creature.assignedStationId
-                              ? `Assigned: ${formatStationDisplayName(creature.assignedStationId)}`
+                              ? `Assigned: ${formatWorkStationDisplayName(creature.assignedStationId)}`
                               : 'Unassigned'}
                           </span>
                         </p>

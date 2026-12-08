@@ -17,23 +17,23 @@ import {
   type StableSubView,
 } from './state/navigation';
 import {
-  CANONICAL_STABLE_STATION_ID,
-  advancePlotGrowthInSave,
-  assignOwnedCreatureToStation,
-  collectCreatureFromSave,
-  completeMarnieGuidanceSafe,
-  completeRheaContactSafe,
-  getNarrativeStatus,
-  loadGameSaveWithReport,
-  persistGameSaveSafe,
-  plantCropInSave,
-  preparePlotInSave,
-  resetGameSaveSafe,
-  restoreBackupSave,
-  startNewGameAfterDamage,
-  triggerPlotEmergenceInSave,
-  unassignOwnedCreatureFromStation,
-} from './state/saveStore';
+  advancePlotGrowthInV8Save,
+  assignCreatureToWorkStation,
+  collectCreatureFromV8Save,
+  completeMarnieGuidanceV8Safe,
+  completeRheaContactV8Safe,
+  getNarrativeStatusV8,
+  loadV8SaveWithReport,
+  persistV8SaveSafe,
+  plantCropInV8Save,
+  preparePlotInV8Save,
+  resetV8GameSaveSafe,
+  restoreV8BackupSave,
+  startNewV8GameAfterDamage,
+  switchCreatureWorkStation,
+  triggerPlotEmergenceInV8Save,
+  unassignCreatureFromWorkStation,
+} from './state/saveV8Store';
 import {
   playAdvanceGrowthSound,
   playCollectCreatureSound,
@@ -46,11 +46,12 @@ import {
   playRheaContactSound,
 } from './audio/tapFeedback';
 import type {
-  ChimeraRanchSaveV7,
+  ChimeraRanchSaveV8,
   CropId,
   NarrativeSpeakerId,
-  PersistSaveResult,
-  SaveLoadReport,
+  PersistSaveResultV8,
+  SaveLoadReportV8,
+  WorkStationId,
 } from './types/ranch';
 
 const REVEAL_DURATION_MS = 620;
@@ -62,8 +63,8 @@ interface ActiveDialogueState {
   lineIndex: number;
 }
 
-function getInitialDialogueState(save: ChimeraRanchSaveV7): ActiveDialogueState | null {
-  const status = getNarrativeStatus(save);
+function getInitialDialogueState(save: ChimeraRanchSaveV8): ActiveDialogueState | null {
+  const status = getNarrativeStatusV8(save);
   if (status.openingGuidancePending) {
     return { speakerId: 'marnie', lineIndex: 0 };
   }
@@ -73,7 +74,7 @@ function getInitialDialogueState(save: ChimeraRanchSaveV7): ActiveDialogueState 
   return null;
 }
 
-function needsRecoveryPrompt(report: SaveLoadReport): boolean {
+function needsRecoveryPrompt(report: SaveLoadReportV8): boolean {
   return (
     report.status === 'recoverable_from_backup' ||
     report.status === 'backup_only_available' ||
@@ -82,9 +83,9 @@ function needsRecoveryPrompt(report: SaveLoadReport): boolean {
 }
 
 export function App() {
-  const [initialReport] = useState<SaveLoadReport>(() => loadGameSaveWithReport());
-  const [saveState, setSaveState] = useState<ChimeraRanchSaveV7>(() => initialReport.save);
-  const [recoveryReport, setRecoveryReport] = useState<SaveLoadReport | null>(() =>
+  const [initialReport] = useState<SaveLoadReportV8>(() => loadV8SaveWithReport());
+  const [saveState, setSaveState] = useState<ChimeraRanchSaveV8>(() => initialReport.save);
+  const [recoveryReport, setRecoveryReport] = useState<SaveLoadReportV8 | null>(() =>
     needsRecoveryPrompt(initialReport) ? initialReport : null
   );
   const [saveWarning, setSaveWarning] = useState<string | null>(() => initialReport.warning);
@@ -97,7 +98,7 @@ export function App() {
     needsRecoveryPrompt(initialReport) ? null : getInitialDialogueState(initialReport.save)
   );
 
-  const latestSaveRef = useRef<ChimeraRanchSaveV7>(saveState);
+  const latestSaveRef = useRef<ChimeraRanchSaveV8>(saveState);
   const activeSectionRef = useRef<NavSection>(activeSection);
   const resetTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -108,7 +109,7 @@ export function App() {
     activeSectionRef.current = activeSection;
   }, [activeSection]);
 
-  const applyPersistResult = useCallback((result: PersistSaveResult): ChimeraRanchSaveV7 => {
+  const applyPersistResult = useCallback((result: PersistSaveResultV8): ChimeraRanchSaveV8 => {
     latestSaveRef.current = result.save;
     setSaveState(result.save);
     setSaveWarning(result.warning);
@@ -116,8 +117,8 @@ export function App() {
   }, []);
 
   const commitVerifiedSave = useCallback(
-    (nextCandidate: ChimeraRanchSaveV7): ChimeraRanchSaveV7 => {
-      const result = persistGameSaveSafe(nextCandidate);
+    (nextCandidate: ChimeraRanchSaveV8): ChimeraRanchSaveV8 => {
+      const result = persistV8SaveSafe(nextCandidate);
       return applyPersistResult(result);
     },
     [applyPersistResult]
@@ -140,7 +141,7 @@ export function App() {
     };
   }, []);
 
-  const narrativeStatus = useMemo(() => getNarrativeStatus(saveState), [saveState]);
+  const narrativeStatus = useMemo(() => getNarrativeStatusV8(saveState), [saveState]);
 
   const selectedPlot = useMemo(
     () => saveState.plots.find((plot) => plot.id === saveState.selectedPlotId) ?? null,
@@ -167,7 +168,7 @@ export function App() {
 
   const handleRestoreBackup = useCallback(() => {
     if (!recoveryReport?.backupSave) return;
-    const result = restoreBackupSave(recoveryReport.backupSave);
+    const result = restoreV8BackupSave(recoveryReport.backupSave);
     const restoredSave = applyPersistResult(result);
     resetNavToDefault();
     setRecoveryReport(null);
@@ -176,7 +177,7 @@ export function App() {
   }, [applyPersistResult, recoveryReport, resetNavToDefault]);
 
   const handleRetryLoad = useCallback(() => {
-    const nextReport = loadGameSaveWithReport();
+    const nextReport = loadV8SaveWithReport();
     latestSaveRef.current = nextReport.save;
     setSaveState(nextReport.save);
     setSaveWarning(nextReport.warning);
@@ -193,7 +194,7 @@ export function App() {
   }, [resetNavToDefault]);
 
   const handleConfirmNewGameAfterDamage = useCallback(() => {
-    const result = startNewGameAfterDamage();
+    const result = startNewV8GameAfterDamage();
     const freshSave = applyPersistResult(result);
     resetNavToDefault();
     setRecoveryReport(null);
@@ -235,7 +236,7 @@ export function App() {
 
   const handlePreparePlot = useCallback((plotId: string) => {
     const current = latestSaveRef.current;
-    const result = preparePlotInSave(current, plotId, {
+    const result = preparePlotInV8Save(current, plotId, {
       allowInMemoryFallback: true,
     });
     if (!result.ok) {
@@ -250,7 +251,7 @@ export function App() {
 
   const handlePlantCrop = useCallback((plotId: string, cropId: CropId) => {
     const current = latestSaveRef.current;
-    const result = plantCropInSave(current, plotId, cropId, {
+    const result = plantCropInV8Save(current, plotId, cropId, {
       allowInMemoryFallback: true,
     });
     if (!result.ok) {
@@ -265,7 +266,7 @@ export function App() {
 
   const handleAdvanceGrowth = useCallback((plotId: string) => {
     const current = latestSaveRef.current;
-    const result = advancePlotGrowthInSave(current, plotId, {
+    const result = advancePlotGrowthInV8Save(current, plotId, {
       allowInMemoryFallback: true,
     });
     if (!result.ok) {
@@ -283,7 +284,7 @@ export function App() {
 
   const handleTriggerEmergence = useCallback((plotId: string) => {
     const current = latestSaveRef.current;
-    const result = triggerPlotEmergenceInSave(current, plotId, {
+    const result = triggerPlotEmergenceInV8Save(current, plotId, {
       allowInMemoryFallback: true,
     });
     if (!result.ok) {
@@ -320,7 +321,7 @@ export function App() {
 
   const handleCollectCreature = useCallback((plotId: string) => {
     const current = latestSaveRef.current;
-    const result = collectCreatureFromSave(current, plotId);
+    const result = collectCreatureFromV8Save(current, plotId);
     if (!result) {
       return;
     }
@@ -349,7 +350,7 @@ export function App() {
       setCollectionNotice(null);
     }, NOTICE_DURATION_MS);
 
-    const nextStatus = getNarrativeStatus(result.nextSave);
+    const nextStatus = getNarrativeStatusV8(result.nextSave);
     if (nextStatus.rheaContactAvailable) {
       if (rheaTimerRef.current !== null) {
         window.clearTimeout(rheaTimerRef.current);
@@ -358,7 +359,7 @@ export function App() {
         const latest = latestSaveRef.current;
         if (
           activeSectionRef.current === 'ranch' &&
-          getNarrativeStatus(latest).rheaContactAvailable
+          getNarrativeStatusV8(latest).rheaContactAvailable
         ) {
           playRheaContactSound(latest.audioEnabled);
           setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
@@ -387,10 +388,10 @@ export function App() {
 
     const current = latestSaveRef.current;
     if (activeDialogue.speakerId === 'marnie') {
-      const result = completeMarnieGuidanceSafe(current);
+      const result = completeMarnieGuidanceV8Safe(current);
       const nextSave = applyPersistResult(result);
 
-      const nextStatus = getNarrativeStatus(nextSave);
+      const nextStatus = getNarrativeStatusV8(nextSave);
       if (nextStatus.rheaContactAvailable) {
         playRheaContactSound(nextSave.audioEnabled);
         setActiveDialogue({ speakerId: 'rhea', lineIndex: 0 });
@@ -401,7 +402,7 @@ export function App() {
       return;
     }
 
-    const result = completeRheaContactSafe(current);
+    const result = completeRheaContactV8Safe(current);
     if (!result) {
       return;
     }
@@ -412,7 +413,7 @@ export function App() {
 
   const handleOpenRheaContact = useCallback(() => {
     const current = latestSaveRef.current;
-    if (!getNarrativeStatus(current).rheaContactAvailable) {
+    if (!getNarrativeStatusV8(current).rheaContactAvailable) {
       return;
     }
     if (rheaTimerRef.current !== null) {
@@ -453,7 +454,7 @@ export function App() {
       rheaTimerRef.current = null;
     }
 
-    const result = resetGameSaveSafe();
+    const result = resetV8GameSaveSafe();
     const fresh = applyPersistResult(result);
     setActiveDialogue(getInitialDialogueState(fresh));
     playPlotDeselectSound(fresh.audioEnabled);
@@ -467,34 +468,74 @@ export function App() {
     }, 1200);
   }, [applyPersistResult, resetNavToDefault]);
 
-  const handleAssignCreatureToStable = useCallback(
-    (creatureInstanceId: string) => {
+  const handleAssignCreatureToStation = useCallback(
+    (creatureInstanceId: string, stationId: WorkStationId) => {
       const current = latestSaveRef.current;
-      const result = assignOwnedCreatureToStation(
-        current,
-        creatureInstanceId,
-        CANONICAL_STABLE_STATION_ID
-      );
-      if (!result) {
+      const result = assignCreatureToWorkStation(current, creatureInstanceId, stationId, {
+        allowInMemoryFallback: true,
+      });
+      if (!result.ok) {
+        if (result.warning) {
+          setSaveWarning(result.warning);
+        }
         return;
       }
       playPlotSelectSound(current.audioEnabled);
-      applyPersistResult(result);
+      latestSaveRef.current = result.nextSave;
+      setSaveState(result.nextSave);
+      setSaveWarning(result.warning);
     },
-    [applyPersistResult]
+    []
   );
 
-  const handleUnassignCreatureFromStable = useCallback(
+  const handleSwitchCreatureStation = useCallback(
+    (
+      creatureInstanceId: string,
+      targetStationId: WorkStationId,
+      options?: { allowReplaceOccupied?: boolean }
+    ) => {
+      const current = latestSaveRef.current;
+      const result = switchCreatureWorkStation(
+        current,
+        creatureInstanceId,
+        targetStationId,
+        {
+          allowInMemoryFallback: true,
+          allowReplaceOccupied: options?.allowReplaceOccupied,
+        }
+      );
+      if (!result.ok) {
+        if (result.warning) {
+          setSaveWarning(result.warning);
+        }
+        return;
+      }
+      playPlotSelectSound(current.audioEnabled);
+      latestSaveRef.current = result.nextSave;
+      setSaveState(result.nextSave);
+      setSaveWarning(result.warning);
+    },
+    []
+  );
+
+  const handleUnassignCreatureFromStation = useCallback(
     (creatureInstanceId: string) => {
       const current = latestSaveRef.current;
-      const result = unassignOwnedCreatureFromStation(current, creatureInstanceId);
-      if (!result) {
+      const result = unassignCreatureFromWorkStation(current, creatureInstanceId, {
+        allowInMemoryFallback: true,
+      });
+      if (!result.ok) {
+        if (result.warning) {
+          setSaveWarning(result.warning);
+        }
         return;
       }
       playPlotDeselectSound(current.audioEnabled);
-      applyPersistResult(result);
+      latestSaveRef.current = result.nextSave;
+      setSaveState(result.nextSave);
+      setSaveWarning(result.warning);
     },
-    [applyPersistResult]
+    []
   );
 
   const handleDismissNotice = useCallback(() => {
@@ -585,8 +626,9 @@ export function App() {
               saveState={saveState}
               subView={stableSubView}
               onChangeSubView={setStableSubView}
-              onAssignCreature={handleAssignCreatureToStable}
-              onUnassignCreature={handleUnassignCreatureFromStable}
+              onAssignCreature={handleAssignCreatureToStation}
+              onSwitchCreatureStation={handleSwitchCreatureStation}
+              onUnassignCreature={handleUnassignCreatureFromStation}
             />
           </div>
         )}

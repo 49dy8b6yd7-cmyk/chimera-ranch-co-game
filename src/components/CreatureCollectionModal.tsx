@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, HeartHandshake, X } from 'lucide-react';
-import type { ChimeraRanchSaveV7 } from '../types/ranch';
-import { formatStationDisplayName, getStableSnapshot } from '../state/saveStore';
+import type { ChimeraRanchSaveV8 } from '../types/ranch';
+import { formatWorkStationDisplayName, getStableSnapshotV8 } from '../state/saveV8Store';
 import { CreatureVisual } from './CreatureVisual';
 
 type CollectionFilter = 'all' | 'assigned' | 'unassigned';
 
 interface CreatureCollectionModalProps {
   isOpen: boolean;
-  saveState: ChimeraRanchSaveV7;
+  saveState: ChimeraRanchSaveV8;
   embedded?: boolean;
   onClose?: () => void;
 }
@@ -53,7 +53,7 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose, embedded]);
 
-  const snapshot = useMemo(() => getStableSnapshot(saveState), [saveState]);
+  const snapshot = useMemo(() => getStableSnapshotV8(saveState), [saveState]);
 
   if (!isOpen) {
     return null;
@@ -172,7 +172,7 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
             visibleCreatures.map((creature) => {
               const isAssigned = creature.assignedStationId !== null;
               const isExpanded = Boolean(expandedIds[creature.instanceId]);
-              const locationLabel = formatStationDisplayName(creature.assignedStationId);
+              const locationLabel = formatWorkStationDisplayName(creature.assignedStationId);
 
               return (
                 <article
@@ -205,6 +205,10 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
                             <span>Assigned</span>
                             <span aria-hidden="true"> · </span>
                             <span>{locationLabel}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span>
+                              {creature.isAffinityMatch ? 'Matches affinity' : 'Off-affinity'}
+                            </span>
                           </>
                         ) : (
                           <span>Unassigned</span>
@@ -212,7 +216,9 @@ export const CreatureCollectionModal: React.FC<CreatureCollectionModalProps> = (
                       </p>
 
                       <p className="text-xs font-medium text-[#5D4C42] tabular-nums">
-                        Source: {creature.sourcePlotLabel}
+                        <span>Source: {creature.sourcePlotLabel}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>Affinity: {creature.nativeAffinityName}</span>
                       </p>
 
                       <p className="text-xs font-medium text-[#43362F] leading-relaxed">

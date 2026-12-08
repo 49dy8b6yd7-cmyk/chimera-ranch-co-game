@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
-import type { SaveLoadReport } from '../types/ranch';
+import type { SaveLoadReportV8 } from '../types/ranch';
 import { CREATURE_SPECIES_IDS } from '../data/creatures';
-import { RANCH_RESOURCE_NAME } from '../state/saveStore';
+import { RANCH_RESOURCE_NAME } from '../state/saveV8Store';
 
 interface SaveRecoveryModalProps {
-  report: SaveLoadReport | null;
+  report: SaveLoadReportV8 | null;
   onRestoreBackup: () => void;
   onRetryLoad: () => void;
   onConfirmNewGame: () => void;
